@@ -22,11 +22,16 @@ score_contracts.rank_corr, and Kendall tau-b is computed here directly, so
 this module needs only numpy, pandas and scikit-learn (scipy is not a
 dependency of this repo).
 
+With --out-dir, writes three CSVs into that folder:
+  ranking_validation.csv   the metric table, with the comparison's provenance
+  bucket_confusion.csv     the 3x3 matrix, reference rows against model columns
+  per_bucket_metrics.csv   counts, precision and recall for each bucket
+
 Usage:
     python -m risk.validate_rankings \
         --model risk/outputs/sqrt_weighted_run1/model/contract_scores.csv \
-        --reference risk/outputs/sqrt_weighted_run1/gold/contract_scores.csv
-    python -m risk.validate_rankings --model M.csv --reference R.csv --out metrics.csv
+        --reference risk/outputs/sqrt_weighted_run1/gold/contract_scores.csv \
+        --out-dir results/ranking_validation/run1_vs_gold
 """
 
 import argparse
@@ -254,6 +259,33 @@ def validate(model, reference, n_boot=DEFAULT_BOOTSTRAP, seed=DEFAULT_SEED, alph
     return pd.DataFrame(rows), confusion_matrix(joined), per_bucket_precision_recall(joined)
 
 
+OUTPUT_FILES = ("ranking_validation.csv", "bucket_confusion.csv", "per_bucket_metrics.csv")
+
+
+def write_outputs(out_dir, metrics, confusion, per_bucket, model_path, reference_path,
+                  n_contracts, n_bootstrap, seed):
+    """Write the three CSVs into out_dir. Returns the paths written, in order.
+
+    ranking_validation.csv repeats the provenance on every row so one row is
+    enough to tell which comparison and which bootstrap settings produced it.
+    """
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    table = metrics.copy()
+    table["n_contracts"] = n_contracts
+    table["n_bootstrap"] = n_bootstrap
+    table["seed"] = seed
+    table["model_path"] = str(model_path)
+    table["reference_path"] = str(reference_path)
+
+    paths = [out_dir / name for name in OUTPUT_FILES]
+    table.to_csv(paths[0], index=False)
+    confusion.to_csv(paths[1])
+    per_bucket.to_csv(paths[2], index=False)
+    return paths
+
+
 def format_metrics(table):
     """Right-aligned text table, with nan shown as a dash."""
     def cell(value):
@@ -275,7 +307,8 @@ def main():
                         help="contract_scores.csv for the ranking under test")
     parser.add_argument("--reference", required=True,
                         help="contract_scores.csv for the reference ranking")
-    parser.add_argument("--out", help="write the metrics table to this CSV")
+    parser.add_argument("--out-dir",
+                        help=f"write {', '.join(OUTPUT_FILES)} into this folder")
     parser.add_argument("--bootstrap", type=int, default=DEFAULT_BOOTSTRAP,
                         help=f"bootstrap resamples (default {DEFAULT_BOOTSTRAP}; 0 to skip)")
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED,
@@ -307,11 +340,14 @@ def main():
     print("\nPer bucket:")
     print(per_bucket.to_string(index=False))
 
-    if args.out:
-        out = Path(args.out)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        metrics.to_csv(out, index=False)
-        print(f"\nWrote metrics to {out}")
+    if args.out_dir:
+        paths = write_outputs(args.out_dir, metrics, confusion, per_bucket,
+                              model_path=args.model, reference_path=args.reference,
+                              n_contracts=shared, n_bootstrap=args.bootstrap,
+                              seed=args.seed)
+        print(f"\nWrote {len(paths)} files to {Path(args.out_dir)}:")
+        for path in paths:
+            print(f"  {path.name}")
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 
 from risk.validate_rankings import (
+    OUTPUT_FILES,
     all_metrics,
     bootstrap_cis,
     bucket_agreement,
@@ -16,6 +17,7 @@ from risk.validate_rankings import (
     spearman,
     top_k_overlap,
     validate,
+    write_outputs,
 )
 
 
@@ -238,6 +240,80 @@ class BootstrapTests(unittest.TestCase):
             ladder(8), ladder(8), n_boot=0)
         self.assertTrue(metrics["ci_low"].isna().all())
         self.assertTrue((metrics["bootstrap_samples"] == 0).all())
+
+
+class WriteOutputsTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        self.out_dir = Path(temp_dir.name) / "nested" / "run"
+        reference = ladder(20)
+        model = reference.copy()
+        model.loc[3, "score"] = 30.0
+        model.loc[3, "risk_bucket"] = "High"
+        self.metrics, self.confusion, self.per_bucket = validate(
+            model, reference, n_boot=25, seed=11)
+
+    def write(self):
+        return write_outputs(
+            self.out_dir, self.metrics, self.confusion, self.per_bucket,
+            model_path="m.csv", reference_path="r.csv",
+            n_contracts=20, n_bootstrap=25, seed=11)
+
+    def test_writes_the_three_files_and_creates_the_folder(self):
+        paths = self.write()
+        self.assertEqual([p.name for p in paths], list(OUTPUT_FILES))
+        for path in paths:
+            with self.subTest(path=path.name):
+                self.assertTrue(path.exists())
+                self.assertGreater(path.stat().st_size, 0)
+
+    def test_metric_table_carries_provenance_on_every_row(self):
+        self.write()
+        table = pd.read_csv(self.out_dir / "ranking_validation.csv")
+        self.assertEqual(len(table), len(self.metrics))
+        for column in ["metric", "value", "ci_low", "ci_high", "bootstrap_samples",
+                       "n_contracts", "n_bootstrap", "seed", "model_path", "reference_path"]:
+            self.assertIn(column, table.columns)
+        self.assertTrue((table["n_contracts"] == 20).all())
+        self.assertTrue((table["n_bootstrap"] == 25).all())
+        self.assertTrue((table["seed"] == 11).all())
+        self.assertTrue((table["model_path"] == "m.csv").all())
+        self.assertTrue((table["reference_path"] == "r.csv").all())
+
+    def test_written_values_round_trip(self):
+        self.write()
+        table = pd.read_csv(self.out_dir / "ranking_validation.csv")
+        reloaded = dict(zip(table["metric"], table["value"]))
+        original = dict(zip(self.metrics["metric"], self.metrics["value"]))
+        for metric, value in original.items():
+            with self.subTest(metric=metric):
+                if pd.isna(value):
+                    self.assertTrue(pd.isna(reloaded[metric]))
+                else:
+                    self.assertAlmostEqual(reloaded[metric], value, places=9)
+
+    def test_confusion_file_keeps_the_reference_row_labels(self):
+        self.write()
+        table = pd.read_csv(self.out_dir / "bucket_confusion.csv", index_col=0)
+        self.assertEqual(list(table.index), ["Low", "Medium", "High"])
+        self.assertEqual(list(table.columns), ["Low", "Medium", "High"])
+        self.assertEqual(table.to_numpy().sum(), 20)
+
+    def test_per_bucket_file_has_one_row_per_bucket(self):
+        self.write()
+        table = pd.read_csv(self.out_dir / "per_bucket_metrics.csv")
+        self.assertEqual(list(table["bucket"]), ["Low", "Medium", "High"])
+        self.assertIn("precision", table.columns)
+        self.assertIn("recall", table.columns)
+
+    def test_rewriting_overwrites_rather_than_appends(self):
+        self.write()
+        self.write()
+        table = pd.read_csv(self.out_dir / "ranking_validation.csv")
+        self.assertEqual(len(table), len(self.metrics))
 
 
 class LoadAndJoinTests(unittest.TestCase):
