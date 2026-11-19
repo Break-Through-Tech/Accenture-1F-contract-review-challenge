@@ -1,0 +1,5 @@
+{
+	"name": "High weight 4",
+	"_about": "Widens the gap between High and Medium clauses (default High = 3).",
+	"override": {"level_weights": {"High": 4}}
+}

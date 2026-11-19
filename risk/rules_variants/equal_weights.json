@@ -1,0 +1,5 @@
+{
+	"name": "Equal weights",
+	"_about": "Treats every rubric clause alike, so the score becomes a confidence-weighted clause count. Low is unused: evaluation/risk_categories.csv rates all 19 categories High or Medium.",
+	"override": {"level_weights": {"High": 1, "Medium": 1}}
+}
