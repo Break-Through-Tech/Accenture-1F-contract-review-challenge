@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from risk.score_contracts import load_model, score_contract
+from risk.score_contracts import ground_evidence, load_model, score_contract
 
 
 class EvidenceRuleTests(unittest.TestCase):
@@ -71,6 +71,21 @@ class EvidenceRuleTests(unittest.TestCase):
         self.assertEqual(entry["source"], "keyword backstop")
         self.assertEqual(entry["confidence"], 0.6)
         self.assertIn("Evidence backstop matched", entry["rule_reason"])
+        self.assertEqual(entry["model_confidence"], 0.1)
+
+    def test_rule_terms_in_separate_sentences_do_not_ground_a_quote(self):
+        text = "A merger is planned. The supplier may terminate."
+        pattern = self.evidence_rules[0]["pattern"]
+        self.assertEqual(
+            ground_evidence(text, 0, 0, len(text), text, pattern)["evidence_status"],
+            "Needs Manual Review",
+        )
+
+    def test_mismatched_source_slice_does_not_publish_evidence(self):
+        grounding = ground_evidence("Original quote.", 0, 0, 15, "Altered quote.", annotation=True)
+        self.assertEqual(grounding["evidence_status"], "Needs Manual Review")
+        self.assertEqual(grounding["evidence"], "")
+        self.assertIsNone(grounding["candidate_start_char"])
 
     def test_change_of_control_detection_without_evidence_uses_calibrated_multiplier(self):
         contracts = self.load_predictions(
