@@ -62,6 +62,21 @@ UNGROUNDED_EVIDENCE = {
     "evidence": "",
 }
 
+# Localization cues for existing detections. These are never used to decide
+# whether a category is detected or how much it contributes to the score.
+LOCALIZATION_PATTERNS = {
+    "anti-assignment": r"\b(?:this agreement (?:may|shall) not be assigned|"
+                       r"(?:neither party|(?:either|a) party (?:may|shall) not)\b.{0,85}\bassign\b.{0,45}\b(?:this|the) agreement)\b",
+    "caponliability": r"\b(?:total|aggregate|maximum) liability\b.{0,90}\b(?:shall|will) not exceed\b",
+    "insurance": r"\b(?:shall|must|agrees to) (?:obtain|maintain|carry)\b.{0,90}\binsurance\b",
+    "liquidateddamages": r"\b(?:shall|will|must) pay\b.{0,120}\b(?:as )?liquidated damages\b",
+    "renewalterm": r"\b(?:shall|will) (?:automatically renew|be automatically renewed)\b",
+    "licensegrant": r"\b(?:hereby grants|grants to)\b.{0,110}\b(?:license|licence)\s+to\b",
+    "non-transferablelicense": r"\bnon[ -]?transferable\b.{0,60}\b(?:license|licence)\b",
+    "non-compete": r"\b(?:shall|will|may) not\s+(?:directly or indirectly\s+)?compete\b",
+    "auditrights": r"\b(?:has|shall have) the right to audit\b.{0,90}\b(?:books|records)\b",
+}
+
 
 def norm(name):
     return name.lower().replace(" ", "")
@@ -139,8 +154,16 @@ def ground_evidence(original, paragraph_index, start, end, chunk, pattern=None, 
     return result
 
 
+def ground_model_row(source_texts, title, chunk, text, pattern=None):
+    paragraph_index = chunk.get("paragraph_index", 0)
+    return ground_evidence(
+        source_texts.get((str(title), paragraph_index)), paragraph_index,
+        chunk.get("start_char"), chunk.get("end_char"), text, pattern,
+    )
+
+
 def load_model(run, thresholds_path, chunks_path, scheme, evidence_rules, split="test",
-               predictions_path=None, source_texts=None):
+               predictions_path=None, source_texts=None, *, baseline_grounding=None):
     """{title: {category: entry}} from saved split predictions (max probability over chunks)."""
     path = predictions_path or Path(run) / f"predictions_{split}.npz"
     with np.load(path) as pred:
@@ -203,13 +226,33 @@ def load_model(run, thresholds_path, chunks_path, scheme, evidence_rules, split=
                 continue
             entry["model_confidence"] = conf
             if source_texts is not None:
-                chunk = matched_chunks.iloc[evidence_row]
-                paragraph_index = chunk.get("paragraph_index", 0)
-                original = source_texts.get((str(title), paragraph_index))
-                entry["grounding"] = ground_evidence(
-                    original, paragraph_index, chunk.get("start_char"), chunk.get("end_char"),
-                    texts[evidence_row], rule["pattern"] if matching_rows else None,
+                scoring_pattern = rule["pattern"] if matching_rows else None
+                grounding = ground_model_row(
+                    source_texts, title, matched_chunks.iloc[evidence_row], texts[evidence_row], scoring_pattern,
                 )
+                if baseline_grounding is not None:
+                    baseline_grounding[str(title), norm(cat)] = grounding["evidence_status"] == "Grounded"
+                if grounding["evidence_status"] != "Grounded":
+                    local_pattern = LOCALIZATION_PATTERNS.get(norm(cat))
+                    if scoring_pattern:
+                        candidates = matching_rows[1:]
+                        pattern = scoring_pattern
+                    elif local_pattern:
+                        eligible = rows[probs[rows, i] >= thresholds[i]]
+                        candidates = eligible[np.argsort(-probs[eligible, i], kind="stable")]
+                        pattern = "(?is)" + local_pattern
+                    else:
+                        candidates = ()
+                    for candidate in candidates:
+                        localized = ground_model_row(
+                            source_texts, title, matched_chunks.iloc[candidate], texts[candidate], pattern,
+                        )
+                        if localized["evidence_status"] == "Grounded":
+                            if not scoring_pattern:
+                                localized["evidence_detail"] = "Verified source sentence matched a localization-only cue."
+                            grounding = localized
+                            break
+                entry["grounding"] = grounding
             found[cat] = entry
         contracts[str(title)] = found
     return contracts
