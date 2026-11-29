@@ -1,25 +1,165 @@
 # AI-Assisted Contract Review & Risk Triage
 
-### Team Members
+Ranks text contracts for human review and shows which clauses, evidence,
+and scoring rules contributed to each priority. Built for the Break Through
+Tech AI Studio Fall 2026 challenge with Accenture.
 
-| Name | GitHub Handle | Main Contribution |
-|---|---|---|
-| [Name] | @[handle] | [Contribution] |
-| [Name] | @[handle] | [Contribution] |
-| [Name] | @[handle] | [Contribution] |
-| [Name] | @[handle] | [Contribution] |
-| [Name] | @[handle] | [Contribution] |
-| [Name] | @[handle] | [Contribution] |
-| [Name] | @[handle] | [Contribution] |
+[Try the demo](#try-it) · [Set up the pipeline](#setup) · [See results](#results) · [Meet the team](#team-members)
 
-### Challenge Advisor
-- [Name]
-- [Role / Organization]
+## Try it
 
-### AI Studio Coach
-- [Name]
+In the calibrated run, the CUAD Freeze Tag sponsorship agreement scored
+**10.913 points → Medium review priority**.
+
+The agreement says “either Party may terminate this Agreement” and lists
+when a party “is subject to a change of control” among the triggers.
+The model score for Change Of Control fell below the 0.65 detection threshold.
+The matching evidence rule supplied confidence 0.60, worth **+1.80 points**
+at the High category weight of 3. The total includes **+2.00 points** because
+the pipeline detected no liability cap. It cleared the Medium cutoff of 10
+and fell below the High cutoff of 16. No severity floor was triggered.
+
+To run the demo, [register the calibrated model bundle](#reproduce-the-calibrated-run-with-the-existing-bundle).
+
+<details>
+<summary>Extract and score the Freeze Tag sample</summary>
+
+```bash
+(
+set -e
+sample_contract=$(mktemp /tmp/freeze-tag.XXXXXX)
+trap 'rm -f "$sample_contract"' EXIT
+python - <<'PY' > "$sample_contract"
+import json
+from pathlib import Path
+
+contracts = json.loads(Path("data/cuad/test.json").read_text(encoding="utf-8"))["data"]
+sample = next(contract for contract in contracts if contract["title"].startswith("FreezeTagInc_20180411"))
+print(sample["paragraphs"][0]["context"], end="")
+PY
+python run_pipeline.py infer --run-name sqrt_weighted_run1 --contract "$sample_contract"
+)
+```
+
+</details>
+
+For batch outputs, see the [contract queue from the original pipeline run](results/end_to_end_run1/contract_scores.csv),
+the [calibrated run results](evaluation/risk_calibration.md), and the
+[clause register output guide](risk/README.md#run).
+
+## Setup
+
+Clone the repository and install the pipeline dependencies:
+
+```bash
+git clone https://github.com/Break-Through-Tech/Accenture-1F-contract-review-challenge.git
+cd Accenture-1F-contract-review-challenge
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+### Reproduce the calibrated run with the existing bundle
+
+The local handoff checks used Python 3.14.7 on macOS arm64 with
+torch 2.15.0, transformers 5.22.1,
+NumPy 2.5.4, pandas 3.1.0, scikit-learn 1.9.1, and PyYAML 6.0.3.
+
+Request the `sqrt_weighted` model bundle from the project team and extract it
+under `training/outputs/` so that `training/outputs/sqrt_weighted/` contains
+`RUN_INFO.md`, `SHA256SUMS`, `best_model/`, the tuned thresholds CSV, and the
+saved prediction files. `RUN_INFO.md` identifies the checkpoint trained at
+commit `47083b5`. Verify the files from the repository root:
+
+```bash
+(cd training/outputs/sqrt_weighted && shasum -a 256 -c SHA256SUMS)
+```
+
+On a fresh checkout, `prepare` generates the labels used by inference and
+the CUAD test chunks used by batch scoring. If you already have matching
+generated files, start with `register`.
+
+```bash
+python run_pipeline.py prepare
+python run_pipeline.py register --run-name sqrt_weighted_run1 \
+  --best-model-dir training/outputs/sqrt_weighted/best_model \
+  --thresholds-csv training/outputs/sqrt_weighted/thresholds_sqrt_weighted.csv \
+  --predictions-test training/outputs/sqrt_weighted/predictions_test.npz
+```
+
+### Score contracts
+
+| Goal | Command |
+|---|---|
+| Score a plain-text contract | `python run_pipeline.py infer --run-name sqrt_weighted_run1 --contract path/to/raw_contract.txt` |
+| Score the saved CUAD test predictions | `python run_pipeline.py score --run-name sqrt_weighted_run1` |
+| Score CUAD annotations directly | `python risk/score_contracts.py --source gold` |
+| Run the test suite | `python -m unittest discover -s tests` |
+
+Single-contract inference prints a clause-by-clause report. Add
+`--out-json path/to/result.json` to write the full result to a file.
+Batch scoring writes `contract_scores.csv` and `clause_register.csv` under
+`risk/outputs/sqrt_weighted_run1/model/`.
+Keep model weights, archives, generated chunks, and local manifests outside
+Git. See the [risk outputs guide](risk/README.md) for the CSV fields.
+
+### Run the Full Pipeline
+
+To train a checkpoint from scratch, run the configured pipeline.
+
+```bash
+python run_pipeline.py prepare    # chunk + tokenize
+python run_pipeline.py train      # fine-tune DistilRoBERTa
+python run_pipeline.py evaluate   # tune thresholds
+python run_pipeline.py score      # risk-score contracts
+python run_pipeline.py all        # run all four in order
+```
+
+The pipeline records artifacts in `runs/<run_name>/manifest.json`.
+Use `--dry-run` to preview a command or `all --force` to rerun every stage.
+See [training instructions](training/README.md) for Colab and individual scripts,
+and [pipeline.yaml](pipeline.yaml) for the run configuration.
+
+## Results
+
+The [original DistilRoBERTa training run](training/results/distilroberta_baseline/RESULTS.md)
+and [end-to-end pipeline run 1](results/end_to_end_run1/RESULTS.md) both report
+contract-level clause detection on the 102 official CUAD test contracts
+using three epochs, square-root class weights, and tuned thresholds.
+
+| Category scope | Original run macro F1 | End-to-end run 1 macro F1 |
+|---|---:|---:|
+| 7 TF-IDF baseline categories (TF-IDF macro F1 0.592) | 0.706 | 0.713 |
+| 19 risk-rubric categories | 0.694 | 0.702 |
+| All 40 evaluable categories | 0.596 | 0.601 |
+
+Change Of Control remains a weak category for the classifier. Separately,
+the [calibrated risk-scoring run](evaluation/risk_calibration.md) achieved
+**0.881 rank correlation** and **74.5% bucket agreement** against scores
+derived from CUAD clause annotations on the same 102 test contracts.
+Independent advisor rankings are tracked in the
+[readiness checklist](evaluation/readiness.md).
 
 ---
+
+## Current status
+
+The pipeline supports training, batch scoring, and single-contract inference.
+The [December readiness checklist](evaluation/readiness.md) tracks independent
+advisor ranking validation, the targeted Change Of Control check, and final
+handoff outputs.
+
+---
+
+## Limitations
+
+- CUAD contains clause annotations but does not contain validated Low / Medium / High risk labels.
+- Category prevalence is highly imbalanced.
+- Some categories have very few positive examples.
+- Risk depends heavily on contractual context and party perspective.
+- Category-level risk assignments should not automatically determine the final risk of an individual clause.
+- The system is designed for triage and prioritization, not autonomous legal decision-making.
+- Human review remains necessary for consequential legal or business decisions.
 
 ## Project Overview
 
@@ -309,20 +449,6 @@ Adopted approach (see [`training/results/distilroberta_baseline/RESULTS.md`](tra
 
 ---
 
-## Results
-
-DistilRoBERTa (3 epochs, sqrt weighting, tuned thresholds), contract level on the official test set:
-
-| | Macro F1 |
-|---|---:|
-| 7 TF-IDF baseline categories | **0.706** (TF-IDF: 0.592) |
-| 19 risk-rubric categories | 0.694 |
-| All 40 evaluable categories | 0.596 |
-
-It beats TF-IDF on 5 of 7 categories, with the largest gains on Insurance, Renewal Term and Notice Period To Terminate Renewal. It trails on Change Of Control, the main weakness to address. Full per-category metrics, threshold tables and error analysis: [`training/results/distilroberta_baseline/`](training/results/distilroberta_baseline/).
-
----
-
 ## Risk Assessment Framework
 
 The classification model identifies **what type of clause is present**.
@@ -417,125 +543,6 @@ Actual clause-level risk may vary based on:
 
 ---
 
-## Setup
-
-Clone the repository:
-
-```bash
-git clone https://github.com/Break-Through-Tech/Accenture-1F-contract-review-challenge.git
-cd Accenture-1F-contract-review-challenge
-```
-
-Install training dependencies:
-
-```bash
-pip install -r training/requirements.txt
-```
-
-### Prepare the Dataset
-
-```bash
-python training/prepare_dataset.py
-```
-
-### Train DistilRoBERTa
-
-```bash
-python training/train_distilroberta.py --epochs 3
-```
-
-To test positive-class weighting:
-
-```bash
-python training/train_distilroberta.py --epochs 3 --use-pos-weight
-```
-
-For a quick smoke test:
-
-```bash
-python training/train_distilroberta.py --epochs 1 --limit 64
-```
-
-For GPU training, use the provided Google Colab notebook and select a **T4 GPU** runtime.
-
-### Score Contract Risk
-
-```bash
-python risk/score_contracts.py --source gold
-python run_pipeline.py score --run-name sqrt_weighted_run1
-```
-
-See [`risk/README.md`](risk/README.md) for the scoring rules and first results.
-
-### Run the Full Pipeline
-
-`run_pipeline.py` connects the four stages above (chunking, clause classification, threshold evaluation, risk scoring) into one command, driven by [`pipeline.yaml`](pipeline.yaml). It calls the existing scripts in `training/` and `risk/` with consistent arguments from the config, and records each stage's output paths in `runs/<run_name>/manifest.json` (gitignored) so later stages don't need the run directory name typed in by hand.
-
-```bash
-python run_pipeline.py prepare    # chunk + tokenize
-python run_pipeline.py train      # fine-tune DistilRoBERTa
-python run_pipeline.py evaluate   # tune thresholds
-python run_pipeline.py score      # risk-score contracts
-python run_pipeline.py all        # run all four in order
-```
-
-Add `--dry-run` to any command to print the exact commands and manifest it would write without running anything (useful for checking the wiring before a long training run). `all` skips any stage already recorded in the manifest; pass `--force` to rerun every stage anyway. Edit `pipeline.yaml` to change the run name, seed, model/training hyperparameters, or which risk-scoring source (`gold` or `model`) to use.
-
-### Classify and Risk-Score One Contract
-
-`run_pipeline.py infer` runs a single raw contract file through the same steps as `score`, but one contract at a time instead of the whole CUAD test set: chunk it (`inference/infer_contract.py` reuses the Week 3 paragraph-aware chunker), classify each chunk with the trained model, apply the saved per-category thresholds and the `risk/risk_rules.json` evidence-rule checks, then score and bucket it.
-
-```bash
-python run_pipeline.py infer --contract path/to/raw_contract.txt
-```
-
-It reads the checkpoint and thresholds from the local run manifest created by training and evaluation or by registration. Inference and batch scoring use the same percentile cutoffs from the 408 CUAD training contracts. Inference caches those cutoffs and recomputes them when the rules, rubric, or training data change.
-
-Output is a readable clause-by-clause printout (category, confidence, evidence text, points) followed by the same result as JSON; pass `--out-json path/to/result.json` to also save it to a file. `--run-name` overrides the run to use (for example, a teammate's run registered with the command below) without editing `pipeline.yaml`.
-
-### Reproduce the calibrated run with the existing bundle
-
-Use a virtual environment with `requirements.txt`. The local handoff checks
-used Python 3.14.7 on macOS arm64 with torch 2.15.0, transformers 5.22.1,
-NumPy 2.5.4, pandas 3.1.0, scikit-learn 1.9.1, and PyYAML 6.0.3.
-
-Obtain the team's checksum-verified bundle and place its contents under
-`training/outputs/sqrt_weighted/`. Use `RUN_INFO.md` to confirm the run.
-Each checkout creates its own manifest because registered paths are local.
-Run `prepare` only if the compatible generated chunks and labels are missing.
-
-```bash
-python run_pipeline.py prepare
-python run_pipeline.py register --run-name sqrt_weighted_run1 \
-  --best-model-dir training/outputs/sqrt_weighted/best_model \
-  --thresholds-csv training/outputs/sqrt_weighted/thresholds_sqrt_weighted.csv \
-  --predictions-test training/outputs/sqrt_weighted/predictions_test.npz
-python run_pipeline.py score --run-name sqrt_weighted_run1
-python run_pipeline.py infer --run-name sqrt_weighted_run1 --contract path/to/raw_contract.txt
-python -m unittest discover -s tests
-```
-
-Use `score` and `infer` for an existing model. The `all` command is the
-training workflow. Batch outputs go to `risk/outputs/sqrt_weighted_run1/model/`.
-Keep model weights, archives, generated chunks, and local manifests outside
-Git. See the [risk outputs guide](risk/README.md) for the CSV fields.
-
----
-
-## Current status
-
-The TF-IDF and DistilRoBERTa baselines, imbalance handling, threshold tuning,
-error analysis, batch scoring, and single-contract inference are complete.
-The [calibration report](evaluation/risk_calibration.md) records the
-validation-selected settings and the single held-out comparison. CUAD
-annotations provide clause-presence labels. The project still needs independent
-advisor judgments to validate review priority.
-
-The [readiness checklist](evaluation/readiness.md) covers advisor ranking
-validation, the targeted Change Of Control check, and the December handoff.
-
----
-
 ## Evaluation Strategy
 
 Clause classification is evaluated primarily using:
@@ -558,23 +565,22 @@ Advisor validation of the current risk-scoring layer will use:
 
 ---
 
-## Limitations
+## Team Members
 
-- CUAD contains clause annotations but does not contain validated Low / Medium / High risk labels.
-- Category prevalence is highly imbalanced.
-- Some categories have very few positive examples.
-- Risk depends heavily on contractual context and party perspective.
-- Category-level risk assignments should not automatically determine the final risk of an individual clause.
-- The system is designed for triage and prioritization, not autonomous legal decision-making.
-- Human review remains necessary for consequential legal or business decisions.
+| Name | GitHub Handle | Main Contribution |
+|---|---|---|
+| Barry | [@barryz-cmu](https://github.com/barryz-cmu) | CUAD cleaning and imbalance analysis, tokenizer-aware chunking, and DistilRoBERTa training and evaluation. |
+| Jasmin Chan | [@tsunderii](https://github.com/tsunderii) | CUAD exploration, risk rubric, clause error analysis, evidence rules, calibration, and handoff documentation. |
+| Naeem | [@naeemexe](https://github.com/naeemexe) | TF-IDF baseline, initial risk-tier rules, DistilRoBERTa fine-tuning pipeline, and Colab notebooks. |
+| Saahi Venkatraghavan | [@s444hi](https://github.com/s444hi) | End-to-end pipeline and run results, model registration, single-contract inference, and pipeline tests. |
+| Tobias Lin | [@TobiasLin6](https://github.com/TobiasLin6) | CUAD JSON-to-DataFrame conversion and the rule-based contract scorer, ranked queue, and clause register. |
 
----
+### Challenge Advisor
 
-## Project Goal
+- Athina Gerodias (Accenture) provided the challenge brief and evaluation goals.
 
-The long-term goal is an auditable contract-review pipeline that can:
+### AI Studio Coach
 
-1. identify important contractual clauses,
-2. surface the relevant evidence,
-3. estimate preliminary risk,
-4. prioritize contracts or clauses for human review.
+- Parth Dali maintained the challenge overview and added the CUAD data files.
+
+Hari Raghavan set up the initial repository and fellow onboarding materials.
