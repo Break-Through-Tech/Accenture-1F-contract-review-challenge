@@ -191,7 +191,8 @@ training support and held-out performance by category.
 The five-epoch pipeline produces verified source quotes for **195 of 1,495
 detections (13.0%)**, including **195 of 727 risk-category detections
 (26.8%)**. Detections without a verified quote are marked **Needs Manual
-Review**. [Evidence coverage by category](evaluation/final_evidence.md)
+Review**. Of the 195 offset-verified quotes, 106 overlap CUAD expert
+annotations for the same category. [Evidence coverage and span agreement](evaluation/final_evidence.md)
 
 ---
 

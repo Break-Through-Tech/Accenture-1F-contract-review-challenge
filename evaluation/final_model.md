@@ -36,6 +36,10 @@ bucket agreement** against the CUAD-derived reference. It placed 15 of
 18 reference-High contracts in High and captured 16 of 18 in the top 21
 queue positions. [Bootstrap confidence intervals](bootstrap_results.md)
 
+Against the three-epoch checkpoint, paired testing estimated gains of
+0.058 in overall macro F1 and 0.043 across the 19 risk categories. The
+paired interval for the risk-category AUPR gain includes zero.
+
 Document Name and Parties led overall F1 (0.995 each). Anti-Assignment
 led risk-category F1 (0.972), and Insurance led risk-category AP (0.998).
 Source Code Escrow had F1 0 and AP 0.111 with one test positive.
@@ -52,7 +56,8 @@ The final grounding pass verified **195 of 1,495 detections (13.0%)**
 overall and **195 of 727 risk detections (26.8%)**. Rows without a verified
 supporting quote are marked **Needs Manual Review**. Minimum Commitment
 and Warranty Duration still have zero verified quotes.
-[Evidence coverage and offset checks](final_evidence.md)
+Of the 195 offset-verified quotes, 106 overlap a CUAD expert annotation
+for the same clause category. [Evidence coverage and span agreement](final_evidence.md)
 
 ## Intended use and limitations
 
@@ -64,8 +69,9 @@ CUAD annotations, and independent advisor validation is pending.
 
 Results cover one seed and one test split. Several rare categories have
 very few positives, making per-category estimates unstable. Coverage
-measures exact source localization among detections, and independent
-review of quote relevance and completeness remains pending. The model
+measures exact source localization among detections. CUAD span agreement
+measures overlap with annotated clauses, and advisor review of quote
+sufficiency for triage remains pending. The model
 was evaluated on CUAD and may perform differently on new contract
 types, formats, and drafting styles.
 [Readiness checklist](readiness.md)
