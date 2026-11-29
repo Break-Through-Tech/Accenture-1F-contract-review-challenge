@@ -8,16 +8,18 @@ Tech AI Studio Fall 2026 challenge with Accenture.
 
 ## Try it
 
-In the calibrated run, the CUAD Freeze Tag sponsorship agreement scored
+In the December advisor run (`sqrt_weighted_run1`), the CUAD Freeze Tag sponsorship agreement scored
 **10.913 points → Medium review priority**.
 
-The agreement says “either Party may terminate this Agreement” and lists
-when a party “is subject to a change of control” among the triggers.
-The model score for Change Of Control fell below the 0.65 detection threshold.
-The matching evidence rule supplied confidence 0.60, worth **+1.80 points**
-at the High category weight of 3. The total includes **+2.00 points** because
-the pipeline detected no liability cap. It cleared the Medium cutoff of 10
-and fell below the High cutoff of 16. No severity floor was triggered.
+| Detected clause | Source and evidence status | Scoring reason |
+|---|---|---|
+| Change Of Control | **Grounded.** The exact quote at characters `[9871, 11018)` includes “is subject to a change of control (whether by merger, stock transfer or otherwise), except in the case of an initial public offering.” | The evidence backstop uses 0.60 scoring confidence × High weight 3 = **+1.80 points**. |
+| Anti-Assignment | **Needs Manual Review.** The quote is blank. Inspect the verified candidate chunk at `[11602, 14186)`. | The model detected the category, so the existing **+0.928 points** still apply. |
+
+The total includes **+2.00 points** for a liability cap the pipeline did
+not detect. The total falls between the Medium cutoff of 10 and High cutoff
+of 16. See the [evidence report](evaluation/clause_evidence.md) for the
+offset convention and output fields.
 
 To run the demo, [register the calibrated model bundle](#reproduce-the-calibrated-run-with-the-existing-bundle).
 
@@ -103,6 +105,16 @@ Batch scoring writes `contract_scores.csv` and `clause_register.csv` under
 Keep model weights, archives, generated chunks, and local manifests outside
 Git. See the [risk outputs guide](risk/README.md) for the CSV fields.
 
+### Use the recommended five-epoch classifier
+
+The inference backup is named
+`Accenture-1F_DistilRoBERTa_CUAD_jasmin_epoch5_best-epoch-5.zip`. Request it
+from the project team. Extract it to `training/outputs/jasmin_epoch5/`, verify
+`SHA256SUMS` from that directory, and follow its `RUN_INFO.md` to prepare
+matching labels and register the checkpoint. The inference backup contains
+the tuned thresholds. Reproducing batch scoring and AUPR also requires the
+saved prediction files described in the [five-epoch report](evaluation/epoch5_model_comparison.md).
+
 ### Run the Full Pipeline
 
 To train a checkpoint from scratch, run the configured pipeline.
@@ -122,32 +134,40 @@ and [pipeline.yaml](pipeline.yaml) for the run configuration.
 
 ## Results
 
-The [original DistilRoBERTa training run](training/results/distilroberta_baseline/RESULTS.md)
-and [end-to-end pipeline run 1](results/end_to_end_run1/RESULTS.md) both report
-contract-level clause detection on the 102 official CUAD test contracts
-using three epochs, square-root class weights, and tuned thresholds.
+**`jasmin_epoch5` is the recommended classifier** based on the 102 official
+CUAD test contracts. Its checkpoint was selected on validation. The December
+demo and advisor protocol use the frozen `sqrt_weighted_run1` checkpoint
+so that rankings and reviewer examples stay comparable during validation.
 
-| Category scope | Original run macro F1 | End-to-end run 1 macro F1 |
-|---|---:|---:|
-| 7 TF-IDF baseline categories (TF-IDF macro F1 0.592) | 0.706 | 0.713 |
-| 19 risk-rubric categories | 0.694 | 0.702 |
-| All 40 evaluable categories | 0.596 | 0.601 |
+| Model and role | Macro F1, 7 benchmark categories | Macro F1, 19 risk categories | Macro F1, all 40 | Macro AUPR, 19 risk categories | Macro AUPR, all 40 |
+|---|---:|---:|---:|---:|---:|
+| TF-IDF baseline | 0.592 | — | — | — | — |
+| Three-epoch DistilRoBERTa, December advisor run | 0.706 | 0.694 | 0.596 | 0.800 | 0.664 |
+| **Five-epoch DistilRoBERTa, recommended classifier** | **0.769** | **0.737** | **0.654** | **0.825** | **0.743** |
 
-Change Of Control remains a weak category for the classifier. Separately,
-the [calibrated risk-scoring run](evaluation/risk_calibration.md) achieved
-**0.881 rank correlation** and **74.5% bucket agreement** against scores
-derived from CUAD clause annotations on the same 102 test contracts.
-Independent advisor rankings are tracked in the
-[readiness checklist](evaluation/readiness.md).
+F1 is contract-level and uses each transformer's validation-tuned thresholds.
+AUPR uses raw probabilities. The
+[five-epoch comparison](evaluation/epoch5_model_comparison.md) includes
+category tradeoffs and distinguishes the December bundle from the separately
+trained [original pipeline benchmark](results/end_to_end_run1/RESULTS.md).
+
+| Risk run | Rank correlation against CUAD-derived scores | Agreement with CUAD-derived buckets | CUAD-derived High scored Low |
+|---|---:|---:|---:|
+| [December advisor checkpoint](evaluation/risk_calibration.md) | 0.881 | 74.5% | 0 |
+| [Five-epoch classifier](evaluation/epoch5_model_comparison.md) | 0.919 | 77.5% | 0 |
+
+The risk reference applies the rubric to CUAD clause annotations.
+[Independent advisor validation](evaluation/readiness.md)
+is still pending.
 
 ---
 
 ## Current status
 
-The pipeline supports training, batch scoring, and single-contract inference.
-The [December readiness checklist](evaluation/readiness.md) tracks independent
-advisor ranking validation, the targeted Change Of Control check, and final
-handoff outputs.
+The December run produced **79 grounded quotes across 1,662 detection rows
+(4.8%)**. The other rows are marked **Needs Manual Review**. The
+[readiness checklist](evaluation/readiness.md) tracks advisor validation,
+evidence coverage, the Change Of Control tradeoff, and final artifacts.
 
 ---
 
@@ -545,17 +565,17 @@ Actual clause-level risk may vary based on:
 
 ## Evaluation Strategy
 
-Clause classification is evaluated primarily using:
+We report per-category precision, recall, and F1, plus micro and macro F1
+at the chunk and contract levels. Contract probabilities are the maximum
+over a contract's chunks. Classification thresholds are fit on validation
+data, and the official test set is used for reporting.
 
-- per-category Precision
-- per-category Recall
-- per-category F1
-- micro F1
-- macro F1
-
-Both **chunk-level** and **contract-level** performance are considered.
-
-Contract-level transformer scores are generated by aggregating predictions across a contract's chunks.
+Average precision (AP, reported as AUPR) measures how well raw probabilities
+rank positive examples across score cutoffs. This complements F1 for rare
+clause labels. We report macro AUPR across all evaluable categories, the
+19 risk categories, and the 7 TF-IDF benchmark categories. Each category
+has equal weight. Categories with no test positives have blank AP and are
+excluded from the macro average. See the [AP report](evaluation/average_precision.md).
 
 Advisor validation of the current risk-scoring layer will use:
 

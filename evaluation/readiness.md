@@ -22,6 +22,16 @@ points, any missing-protection or combination points, and the severity floor.
 
 ## Change Of Control ([#25](https://github.com/Break-Through-Tech/Accenture-1F-contract-review-challenge/issues/25))
 
+The [five-epoch experiment](epoch5_model_comparison.md) raised contract
+macro F1 from 0.596 to 0.654 overall and from 0.694 to 0.737 on the 19 risk
+categories. Change Of Control classifier F1 rose from 0.368 to 0.541.
+After applying the existing evidence backstop on the test set, Change Of
+Control recall rose from 88.5% to 92.3% while precision fell from 48.9% to
+35.3%. The remaining work is to audit excess detections on development
+examples and evaluate one targeted refinement with recall and bucket checks.
+
+### December checkpoint threshold check
+
 A focused check on the saved 40-contract validation split held the existing
 evidence pattern fixed. For each contract, take the maximum Change Of Control
 chunk probability and flag the category if it reaches the candidate threshold
@@ -42,18 +52,40 @@ candidate should preserve recall and avoid additional High-to-Low changes
 before adoption. This check used validation only and evaluated detection
 membership. A change would also need a contract-bucket check.
 
+## Evidence coverage
+
+The [grounding report](clause_evidence.md) verified 79 exact quotes across
+1,662 December-model detections (4.8%). The other 1,583 rows require manual
+review. Prioritize Anti-Assignment, which had 0.972 test F1 in the five-epoch
+comparison and currently has no automatic grounding rule. On development
+examples, measure the share of detections with an exact quote and the share
+of quoted passages that a human agrees support the label. Start with
+localization only so the existing scores remain comparable.
+
 ## December readiness ([#26](https://github.com/Break-Through-Tech/Accenture-1F-contract-review-challenge/issues/26))
 
+- [x] Record the checkpoint recommendation and comparison. Use `jasmin_epoch5`
+  as the recommended classifier and keep `sqrt_weighted_run1` frozen for the
+  advisor exercise and December demo.
+- [x] Refresh the README with model selection, F1 and AUPR, the risk
+  reference, and a worked example showing grounded and manual-review rows.
+- [x] Record current evidence coverage and the priority for expanding it.
+- [ ] Publish the team-approved Drive location and access contact for the
+  inference archive
+  `Accenture-1F_DistilRoBERTa_CUAD_jasmin_epoch5_best-epoch-5.zip`.
+  Keep saved predictions available separately for batch reproduction.
 - [ ] Have a teammate follow the registered-run instructions from a clean checkout.
-- [ ] Include a ranked contract queue and an evidence-backed clause register.
-- [ ] Report per-category precision, recall and F1 alongside baseline results,
+- [ ] Include a ranked contract queue and an evidence-backed clause register
+  from the same checkpoint used for advisor validation. Label any five-epoch
+  exports separately.
+- [ ] Include per-category precision, recall, F1, and AP alongside baseline results,
   with model-run and split provenance.
 - [ ] Report advisor rankings, serious disagreements, and boundary sensitivity.
 - [ ] Time a small paired review exercise with and without the register. Use
   comparable cases and alternate which workflow goes first. Report the sample
   size, time difference, and whether either workflow missed a high-priority issue.
-- [ ] Finalize the report with limitations and a worked example from clause
-  evidence through risk points and review priority.
+- [ ] Finalize limitations in the delivery report, including manual-review
+  coverage, the Change Of Control tradeoff, and generalization beyond CUAD.
 
 Defer new encoders and automated financial scoring unless the advisor review
 identifies a specific failure that either would address.
