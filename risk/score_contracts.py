@@ -52,7 +52,7 @@ import pandas as pd
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BUCKETS = ["Low", "Medium", "High"]
 UNGROUNDED_EVIDENCE = {
-    "evidence_status": "Unknown",
+    "evidence_status": "Needs Manual Review",
     "evidence_detail": "Selected text could not be verified at its source location.",
     "evidence_paragraph_index": None,
     "evidence_start_char": None,

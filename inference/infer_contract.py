@@ -288,8 +288,13 @@ def format_report(result):
         lines.append(
             f"  [{c['risk_level']:>8}] {c['category']:<45} conf={c['confidence']:.2f}  +{c['points']:.2f}  ({c['source']})"
         )
-        evidence = " ".join(c["evidence"].split())
-        lines.append(f"            evidence: {evidence[:160]}")
+        lines.append(f"            {c['evidence_status']}: {c['evidence_detail']}")
+        if c["evidence"]:
+            lines.append(f"            chars {c['evidence_start_char']}–{c['evidence_end_char']}: {c['evidence']}")
+        elif c["candidate_start_char"] is not None:
+            lines.append(f"            candidate chunk chars {c['candidate_start_char']}–{c['candidate_end_char']}")
+        if c["rule_reason"]:
+            lines.append(f"            {c['rule_reason']}")
 
     lines.append("")
     lines.append("Top reasons:")
