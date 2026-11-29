@@ -78,6 +78,55 @@ LOCALIZATION_PATTERNS = {
 }
 
 
+# Explicit clause language for previously low-coverage detections. These
+# fallback cues require a complete source sentence within a verified chunk.
+ADDITIONAL_LOCALIZATION_PATTERNS = {
+    "auditrights": (
+        r"\b(?:may|(?:shall have|has) the right to)\s+(?:audit|inspect|examine)\b"
+        r".{0,100}\b(?:books|records|accounts)\b|"
+        r"\b(?:shall|must)\s+make\b.{0,85}\b(?:books|records|accounts)\b"
+        r".{0,65}\bavailable for (?:inspection|audit)\b"
+    ),
+    "exclusivity": (
+        r"\b(?:appoints|shall appoint)\b.{0,90}\bas (?:its|the|an|[\w-]+'s) exclusive "
+        r"(?:distributor|supplier|agent|licensee)\b|"
+        r"\b(?:shall|must)\s+(?:purchase|buy|source|obtain)\b.{0,90}\bexclusively from\b"
+    ),
+    "revenue/profitsharing": (
+        r"\b(?:shall|will)\s+(?:pay|receive|remit)\b.{0,90}"
+        r"\b(?:\d+(?:\.\d+)?\s*%|[a-z]+ percent)\s+of\s+"
+        r"(?:(?:the|its|such)\s+)?(?:(?:net|gross)\s+)?(?:revenues?|profits?)\b"
+    ),
+    "minimumcommitment": (
+        r"\b(?:shall|must|agrees to)\s+(?:purchase|order|buy|pay)\b.{0,85}"
+        r"\b(?:a minimum of|no less than|at least)\s+(?:[$€£]\s*\d|"
+        r"(?:[\d,.]+|one|two|three|four|five)\s+(?:units?|products?|licenses?|copies|dollars)\b)|"
+        r"\b(?:shall|must|agrees to)\s+(?:purchase|order|buy)\b.{0,50}"
+        r"\b(?:the|a) minimum (?:number|quantity|quantities) of (?:units|products)\b"
+    ),
+    "ipownershipassignment": (
+        r"\bhereby (?:irrevocably )?assigns\b.{0,130}\ball (?:(?:of )?(?:its|the) )?right,?\s+title"
+        r"\s+and\s+interest\b.{0,130}\b(?:intellectual property|inventions?|copyrights?|patents?|work product)\b"
+    ),
+    "warrantyduration": (
+        r"\b(?:warrants? that|warranty (?:shall|will) (?:remain|continue|apply))\b.{0,180}"
+        r"\bfor (?:a period of )?(?:[\w-]+\s+){1,3}(?:days|months|years)\b.{0,65}"
+        r"\b(?:from|after|following)\b.{0,50}\b(?:delivery|acceptance|installation|shipment|purchase)\b|"
+        r"\bwarranty period (?:is|shall be|will be)\s+(?:a period of )?"
+        r"(?:[\w-]+(?: \(\d+\))? )?(?:\d+\s+)?(?:days|months|years)\b"
+    ),
+    "non-compete": (
+        r"\b(?:shall|will|may) not\b.{0,55}\b(?:engage in|participate in|operate)\b"
+        r".{0,75}\b(?:a competing business|any business that competes|a business in competition)\b"
+    ),
+    "caponliability": (
+        r"\b(?:liability under this agreement|liability of either party|aggregate liability)\b"
+        r".{0,100}\b(?:is|shall be|will be) limited to\b.{0,65}"
+        r"(?:[$€£]\s*\d|\b(?:amounts?|fees)\s+(?:actually )?paid\b)"
+    ),
+}
+
+
 def norm(name):
     return name.lower().replace(" ", "")
 
@@ -116,7 +165,7 @@ def load_gold(path, source_texts=None):
     return contracts
 
 
-def ground_evidence(original, paragraph_index, start, end, chunk, pattern=None, *, annotation=False):
+def ground_evidence(original, paragraph_index, start, end, chunk, pattern=None, *, annotation=False, complete_sentence=False):
     """Verify the source slice, then localize a rule match within one sentence."""
     result = UNGROUNDED_EVIDENCE.copy()
     if original is None or not chunk.strip():
@@ -137,11 +186,30 @@ def ground_evidence(original, paragraph_index, start, end, chunk, pattern=None, 
     elif pattern:
         sentences = re.finditer(r"\S.*?(?:[.!?](?=\s|$)|\n[ \t]*\n|\Z)", source_chunk, re.S)
         for sentence in sentences:
-            if re.search(pattern, sentence[0]):
-                match_start = start + sentence.start()
-                match_end = start + sentence.start() + len(sentence[0].rstrip())
-                detail = "Evidence rule matched within a verified source sentence."
-                break
+            # Normalize layout whitespace for matching only. Offsets and the
+            # published quote always come from the original, untouched text.
+            match_text = " ".join(sentence[0].split()) if complete_sentence else sentence[0]
+            if not re.search(pattern, match_text):
+                continue
+            if complete_sentence:
+                prefix = original[:start + sentence.start()]
+                preceding_text = prefix.rstrip()
+                gap = prefix[len(preceding_text):]
+                if preceding_text and not (
+                    (gap and preceding_text.endswith((".", "!", "?")))
+                    or re.search(r"\r?\n[ \t]*\r?\n", gap)
+                ):
+                    continue
+                if not sentence[0].rstrip().endswith((".", "!", "?")):
+                    continue
+                suffix_start = start + sentence.end()
+                suffix = original[suffix_start:suffix_start + 1]
+                if suffix and not suffix[0].isspace():
+                    continue
+            match_start = start + sentence.start()
+            match_end = start + sentence.start() + len(sentence[0].rstrip())
+            detail = "Evidence rule matched within a verified source sentence."
+            break
         else:
             result["evidence_detail"] = "The rule matched the chunk, but no single sentence supported it."
             return result
@@ -154,16 +222,17 @@ def ground_evidence(original, paragraph_index, start, end, chunk, pattern=None, 
     return result
 
 
-def ground_model_row(source_texts, title, chunk, text, pattern=None):
+def ground_model_row(source_texts, title, chunk, text, pattern=None, *, complete_sentence=False):
     paragraph_index = chunk.get("paragraph_index", 0)
     return ground_evidence(
         source_texts.get((str(title), paragraph_index)), paragraph_index,
         chunk.get("start_char"), chunk.get("end_char"), text, pattern,
+        complete_sentence=complete_sentence,
     )
 
 
 def load_model(run, thresholds_path, chunks_path, scheme, evidence_rules, split="test",
-               predictions_path=None, source_texts=None, *, baseline_grounding=None):
+               predictions_path=None, source_texts=None, *, baseline_grounding=None, additional_localization=True):
     """{title: {category: entry}} from saved split predictions (max probability over chunks)."""
     path = predictions_path or Path(run) / f"predictions_{split}.npz"
     with np.load(path) as pred:
@@ -250,6 +319,18 @@ def load_model(run, thresholds_path, chunks_path, scheme, evidence_rules, split=
                         if localized["evidence_status"] == "Grounded":
                             if not scoring_pattern:
                                 localized["evidence_detail"] = "Verified source sentence matched a localization-only cue."
+                            grounding = localized
+                            break
+                fallback = ADDITIONAL_LOCALIZATION_PATTERNS.get(norm(cat)) if additional_localization else None
+                if fallback and grounding["evidence_status"] != "Grounded":
+                    eligible = rows[probs[rows, i] >= thresholds[i]]
+                    for candidate in eligible[np.argsort(-probs[eligible, i], kind="stable")]:
+                        localized = ground_model_row(
+                            source_texts, title, matched_chunks.iloc[candidate], texts[candidate],
+                            "(?is)" + fallback, complete_sentence=True,
+                        )
+                        if localized["evidence_status"] == "Grounded":
+                            localized["evidence_detail"] = "Verified source sentence matched a localization-only cue."
                             grounding = localized
                             break
                 entry["grounding"] = grounding
