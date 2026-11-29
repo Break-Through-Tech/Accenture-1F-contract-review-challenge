@@ -36,6 +36,9 @@ Milestone #2 (October), Task #2: finalize chunking, prepare the tokenized datase
 
 Generated data and model outputs are gitignored. Regenerate them with the commands below.
 
+To score contracts with the team's existing checkpoint, follow the
+[registered-run instructions](../README.md#reproduce-the-calibrated-run-with-the-existing-bundle).
+
 ## Run in Google Colab
 
 Open `notebooks/naeem_distilroberta_finetune_colab.ipynb` in Colab, set **Runtime → Change runtime type → T4 GPU**, and run all cells.
