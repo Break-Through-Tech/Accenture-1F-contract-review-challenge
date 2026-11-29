@@ -1,0 +1,29 @@
+{
+  "contracts": 102,
+  "spearman": 0.9186052165408098,
+  "bucket_agreement": 0.7745098039215687,
+  "gold_high_total": 18,
+  "gold_high_predicted_high": 15,
+  "gold_high_recall": 0.8333333333333334,
+  "contracts_to_capture_80_percent": 19,
+  "top_capture": [
+    {
+      "fraction": 0.1,
+      "reviewed": 11,
+      "gold_high_found": 10,
+      "gold_high_capture": 0.5555555555555556
+    },
+    {
+      "fraction": 0.2,
+      "reviewed": 21,
+      "gold_high_found": 16,
+      "gold_high_capture": 0.8888888888888888
+    },
+    {
+      "fraction": 0.3,
+      "reviewed": 31,
+      "gold_high_found": 17,
+      "gold_high_capture": 0.9444444444444444
+    }
+  ]
+}

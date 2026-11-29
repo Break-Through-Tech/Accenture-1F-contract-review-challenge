@@ -1,0 +1,4 @@
+gold_risk_bucket,Low,Medium,High
+Low,35,3,0
+Medium,13,29,4
+High,0,3,15
