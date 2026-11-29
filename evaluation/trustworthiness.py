@@ -106,12 +106,12 @@ def risk_ranking(model, gold):
     }
 
 
-def coverage_table(register, risk_categories):
+def coverage_table(register, risk_categories, categories=()):
     counts = register.groupby("category").agg(
         detections=("category", "size"), grounded_before=("grounded_before", "sum"),
         grounded_after=("grounded_after", "sum"),
     )
-    counts = counts.reindex(counts.index.union(risk_categories), fill_value=0)
+    counts = counts.reindex(counts.index.union(risk_categories).union(categories), fill_value=0)
     counts["risk_category"] = counts.index.isin(risk_categories)
     totals = pd.DataFrame([
         counts[["detections", "grounded_before", "grounded_after"]].sum(),
@@ -184,7 +184,8 @@ def main():
     test_gold = load_gold("data/cuad/test.json", source_texts)
     train_gold = load_gold("data/cuad/train_separate_questions.json")
     model = load_model(args.run, args.thresholds, Path("training/data/test_chunks.csv"), "tuned",
-                       rules["evidence_rules"], source_texts=source_texts, baseline_grounding=before)
+                       rules["evidence_rules"], source_texts=source_texts, baseline_grounding=before,
+                       additional_localization=False)
     scored, register, cutoffs = run(model, train_gold, levels, rules)
     register["grounded_before"] = [
         before[title, norm(category)] for title, category in zip(register.contract_title, register.category)

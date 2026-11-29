@@ -15,7 +15,8 @@ class EvidenceRuleTests(unittest.TestCase):
         rules_path = Path(__file__).parents[1] / "risk" / "risk_rules.json"
         cls.evidence_rules = json.loads(rules_path.read_text(encoding="utf-8"))["evidence_rules"]
 
-    def load_predictions(self, categories, probabilities, texts, split="test", chunk_title="sample-contract"):
+    def load_predictions(self, categories, probabilities, texts, split="test", chunk_title="sample-contract",
+                         *, original=None, offsets=None, additional_localization=True):
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
         root = Path(temp_dir.name)
@@ -26,11 +27,59 @@ class EvidenceRuleTests(unittest.TestCase):
             contract_title=np.asarray(["sample-contract"] * len(texts)),
             chunk_index=np.arange(len(texts)),
         )
-        pd.DataFrame({"chunk_text": texts, "contract_title": chunk_title}).to_csv(root / "chunks.csv", index=False)
+        chunks = pd.DataFrame({"chunk_text": texts, "contract_title": chunk_title})
+        if offsets is not None:
+            chunks["start_char"], chunks["end_char"] = zip(*offsets)
+        chunks.to_csv(root / "chunks.csv", index=False)
         pd.DataFrame({"category": categories, "level": ["contract"] * len(categories),
                       "threshold": [0.5] * len(categories)}).to_csv(root / "thresholds.csv", index=False)
         return load_model(root, root / "thresholds.csv", root / "chunks.csv", "tuned",
-                          self.evidence_rules, split=split)
+                          self.evidence_rules, split=split,
+                          source_texts={("sample-contract", 0): original} if original else None,
+                          additional_localization=additional_localization)
+
+    def test_new_cue_uses_verified_sentence_from_eligible_alternate_chunk(self):
+        first = "General reporting applies."
+        quote = "Buyer may\r\ninspect Supplier's books and records upon notice."
+        original = first + "\r\n\r\n" + quote
+        offsets = [(0, len(first)), (len(first) + 4, len(original))]
+        kwargs = {"original": original, "offsets": offsets}
+        args = (["Audit Rights"], [[0.95], [0.8]], [first, quote.replace("\r\n", "\n")])
+        entry = self.load_predictions(*args, **kwargs)["sample-contract"]["Audit Rights"]
+        prior = self.load_predictions(
+            *args, **kwargs, additional_localization=False,
+        )["sample-contract"]["Audit Rights"]
+
+        self.assertEqual(prior["grounding"]["evidence_status"], "Needs Manual Review")
+        span = entry.pop("grounding")
+        prior.pop("grounding")
+        self.assertEqual(entry, prior)
+        self.assertEqual(span["evidence_status"], "Grounded")
+        self.assertEqual(span["evidence_start_char"], offsets[1][0])
+        self.assertEqual(span["evidence_end_char"], len(original))
+        self.assertEqual(span["evidence"], quote)
+
+    def test_new_cue_abstains_for_incomplete_unverified_or_ineligible_chunks(self):
+        quote = "Buyer may inspect Supplier's books and records."
+        original = "General reporting applies. " + quote
+        start = len(original) - len(quote)
+        cases = [
+            (quote, "Without consent, " + quote, len("Without consent, "), 0.8),
+            (quote[:-1], original, start, 0.8),
+            (quote, original, start - 1, 0.8),
+            (quote, original, start, 0.4),
+            ("Buyer may not inspect Supplier's books and records.",
+             "Buyer may not inspect Supplier's books and records.", 0, 0.8),
+        ]
+        for text, source, begin, probability in cases:
+            with self.subTest(text=text, source=source, begin=begin, probability=probability):
+                contracts = self.load_predictions(
+                    ["Audit Rights"], [[0.9], [probability]], ["", text], original=source,
+                    offsets=[(0, 0), (begin, begin + len(text))],
+                )
+                span = contracts["sample-contract"]["Audit Rights"]["grounding"]
+                self.assertEqual(span["evidence_status"], "Needs Manual Review")
+                self.assertEqual(span["evidence"], "")
 
     def test_mismatched_prediction_chunk_title_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "chunk titles do not align"):

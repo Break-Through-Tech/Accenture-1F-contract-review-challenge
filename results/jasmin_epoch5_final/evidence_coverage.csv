@@ -1,0 +1,44 @@
+category,detections,grounded_before,grounded_after,risk_category,coverage_before,coverage_after
+All detections,1495,189,195,,0.12642140,0.13043478
+19 risk categories,727,189,195,,0.25997249,0.26822558
+Affiliate License-Licensee,11,0,0,False,0.00000000,0.00000000
+Affiliate License-Licensor,16,0,0,False,0.00000000,0.00000000
+Agreement Date,101,0,0,False,0.00000000,0.00000000
+Anti-Assignment,72,24,24,True,0.33333333,0.33333333
+Audit Rights,41,0,1,True,0.00000000,0.02439024
+Cap On Liability,40,1,1,True,0.02500000,0.02500000
+Change Of Control,68,31,31,True,0.45588235,0.45588235
+Competitive Restriction Exception,21,0,0,False,0.00000000,0.00000000
+Covenant Not To Sue,14,0,0,False,0.00000000,0.00000000
+Document Name,101,0,0,False,0.00000000,0.00000000
+Effective Date,94,0,0,False,0.00000000,0.00000000
+Exclusivity,35,0,3,True,0.00000000,0.08571429
+Expiration Date,81,0,0,False,0.00000000,0.00000000
+Governing Law,83,0,0,False,0.00000000,0.00000000
+IP Ownership Assignment,19,0,1,True,0.00000000,0.05263158
+Insurance,32,13,13,True,0.40625000,0.40625000
+Irrevocable Or Perpetual License,22,0,0,False,0.00000000,0.00000000
+Joint Ip Ownership,7,0,0,False,0.00000000,0.00000000
+License Grant,49,12,12,True,0.24489796,0.24489796
+Liquidated Damages,4,2,2,True,0.50000000,0.50000000
+Minimum Commitment,30,0,0,True,0.00000000,0.00000000
+Most Favored Nation,8,0,0,False,0.00000000,0.00000000
+No-Solicit Of Customers,23,0,0,False,0.00000000,0.00000000
+No-Solicit Of Employees,13,0,0,False,0.00000000,0.00000000
+Non-Compete,56,1,1,True,0.01785714,0.01785714
+Non-Disparagement,25,0,0,False,0.00000000,0.00000000
+Non-Transferable License,43,11,11,True,0.25581395,0.25581395
+Notice Period To Terminate Renewal,24,12,12,True,0.50000000,0.50000000
+Parties,101,0,0,False,0.00000000,0.00000000
+Post-Termination Services,52,34,34,True,0.65384615,0.65384615
+Price Restrictions,2,0,0,False,0.00000000,0.00000000
+Renewal Term,35,8,8,True,0.22857143,0.22857143
+Revenue / Profit Sharing,33,0,1,True,0.00000000,0.03030303
+Rofr/Rofo/Rofn,30,0,0,False,0.00000000,0.00000000
+Source Code Escrow,1,0,0,False,0.00000000,0.00000000
+Termination For Convenience,58,35,35,True,0.60344828,0.60344828
+Third Party Beneficiary,5,0,0,False,0.00000000,0.00000000
+Uncapped Liability,23,5,5,True,0.21739130,0.21739130
+Unlimited/All-You-Can-Eat-License,3,0,0,False,0.00000000,0.00000000
+Volume Restriction,6,0,0,False,0.00000000,0.00000000
+Warranty Duration,13,0,0,True,0.00000000,0.00000000

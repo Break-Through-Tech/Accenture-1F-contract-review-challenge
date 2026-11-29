@@ -155,7 +155,8 @@ and [pipeline.yaml](pipeline.yaml) for the run configuration.
 ## Results
 
 **`jasmin_epoch5` is the recommended classifier** based on the 102 official
-CUAD test contracts. Its checkpoint was selected on validation. The December
+CUAD test contracts. The [final model card](evaluation/final_model.md) describes
+the selected epoch-5 checkpoint, its evaluation, and intended use. The December
 demo and advisor protocol use the frozen `sqrt_weighted_run1` checkpoint
 so that rankings and reviewer examples stay comparable during validation.
 
@@ -180,9 +181,18 @@ The risk reference applies the rubric to CUAD clause annotations.
 [Independent advisor validation](evaluation/readiness.md)
 is still pending.
 
-The [five-epoch trustworthiness audit](evaluation/trustworthiness_results.md)
-reports evidence coverage, probability calibration, and how many
-CUAD-derived High contracts appear near the top of the review queue.
+The [bootstrap report](evaluation/bootstrap_results.md) gives 95% intervals
+for the five-epoch detection and risk metrics. The
+[trustworthiness audit](evaluation/trustworthiness_results.md) covers
+probability calibration and review-queue capture. The
+[class-imbalance report](evaluation/class_imbalance.md) breaks down
+training support and held-out performance by category.
+
+The five-epoch pipeline produces verified source quotes for **195 of 1,495
+detections (13.0%)**, including **195 of 727 risk-category detections
+(26.8%)**. Detections without a verified quote are marked **Needs Manual
+Review**. Of the 195 offset-verified quotes, 106 overlap CUAD expert
+annotations for the same category. [Evidence coverage and span agreement](evaluation/final_evidence.md)
 
 ---
 

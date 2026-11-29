@@ -1,5 +1,8 @@
 # Five-epoch trustworthiness audit
 
+The follow-up compares [verified quote spans against expert annotations](final_evidence.md)
+and reports [paired checkpoint confidence intervals](bootstrap_results.md).
+
 This audit uses the saved `jasmin_epoch5` predictions and thresholds. The 40
 validation contracts were used for the calibration experiment. The 102
 official test contracts were used for reporting. The classifier, thresholds,
@@ -103,7 +106,7 @@ Run from the repository root using the saved `jasmin_epoch5` predictions,
 thresholds, and prepared CUAD chunks. No retraining is required.
 
 ```bash
-python -m evaluation.trustworthiness \
+MPLBACKEND=Agg python -m evaluation.trustworthiness \
   --run training/outputs/jasmin_epoch5 \
   --thresholds training/outputs/jasmin_epoch5/comparison/thresholds_jasmin_epoch5.csv \
   --out risk/outputs/jasmin_epoch5/trustworthiness

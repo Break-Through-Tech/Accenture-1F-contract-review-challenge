@@ -49,23 +49,20 @@ fell from 0.489 to 0.353. Liquidated Damages recall fell from 0.500 to 0.286
 These results cover one seed and one test split. The risk reference is derived
 from CUAD annotations and does not incorporate independent advisor judgments.
 
-## Reproduce locally
+In a paired contract-level bootstrap, the five-epoch run improved overall
+macro F1 and AUPR and macro F1 across the 19 risk categories. The interval
+for the risk-category AUPR difference includes zero.
+[Paired confidence intervals and reproduction command](bootstrap_results.md#paired-three-epoch-versus-five-epoch-comparison)
 
-With the generated training data and December checkpoint bundle available,
-use separate training, evaluation, and scoring outputs:
+## Reproduce with saved outputs
 
-```bash
-python training/train_distilroberta.py --epochs 5 --seed 42 --pos-weight-mode sqrt \
-  --out training/outputs/jasmin_epoch5
-python training/evaluate.py --runs training/outputs/sqrt_weighted training/outputs/jasmin_epoch5 \
-  --out training/outputs/jasmin_epoch5/comparison
-python run_pipeline.py register --run-name jasmin_epoch5 \
-  --best-model-dir training/outputs/jasmin_epoch5/best_model \
-  --thresholds-csv training/outputs/jasmin_epoch5/comparison/thresholds_jasmin_epoch5.csv \
-  --predictions-test training/outputs/jasmin_epoch5/predictions_test.npz
-python run_pipeline.py score --run-name jasmin_epoch5
-```
+Use the registered December three-epoch evaluation bundle at
+`training/outputs/sqrt_weighted/` and the five-epoch evaluation bundle
+at `training/outputs/jasmin_epoch5/`. The comparison requires both
+`predictions_test.npz` files and each checkpoint's saved contract
+thresholds. The validation predictions and prepared training tensors
+are also needed for the imbalance and calibration reports.
 
-The evaluator writes the F1 and AUPR summaries and per-category CSVs under the candidate's
-`comparison/` directory. Batch scoring writes the candidate queue and register
-under `risk/outputs/jasmin_epoch5/model/`.
+- [Clause metric comparison and paired intervals](bootstrap_results.md#reproduce)
+- [Risk ranking and calibration](trustworthiness_results.md#reproduce)
+- [Evidence coverage and alignment with expert spans](final_evidence.md#reproduce)
