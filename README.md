@@ -6,6 +6,26 @@ Tech AI Studio Fall 2026 challenge with Accenture.
 
 [Try the demo](#try-it) · [Set up the pipeline](#setup) · [See results](#results) · [Meet the team](#team-members)
 
+## Team Members
+
+| Name | GitHub Handle | Main Contribution |
+|---|---|---|
+| Barry | [@barryz-cmu](https://github.com/barryz-cmu) | CUAD cleaning and imbalance analysis, tokenizer-aware chunking, and DistilRoBERTa training and evaluation. |
+| Jasmin Chan | [@tsunderii](https://github.com/tsunderii) | CUAD exploration, risk rubric, clause error analysis, evidence rules, calibration, and handoff documentation. |
+| Naeem | [@naeemexe](https://github.com/naeemexe) | TF-IDF baseline, initial risk-tier rules, DistilRoBERTa fine-tuning pipeline, and Colab notebooks. |
+| Saahi Venkatraghavan | [@s444hi](https://github.com/s444hi) | End-to-end pipeline and run results, model registration, single-contract inference, and pipeline tests. |
+| Tobias Lin | [@TobiasLin6](https://github.com/TobiasLin6) | CUAD JSON-to-DataFrame conversion and the rule-based contract scorer, ranked queue, and clause register. |
+
+### Challenge Advisor
+
+- Athina Gerodias (Accenture) provided the challenge brief and evaluation goals.
+
+### AI Studio Coach
+
+- Parth Dali maintained the challenge overview and added the CUAD data files.
+
+Hari Raghavan set up the initial repository and fellow onboarding materials.
+
 ## Try it
 
 In the December advisor run (`sqrt_weighted_run1`), the CUAD Freeze Tag sponsorship agreement scored
@@ -582,25 +602,3 @@ Advisor validation of the current risk-scoring layer will use:
 - ranking agreement
 - bucket agreement
 - sensitivity analysis around Low / Medium / High boundaries
-
----
-
-## Team Members
-
-| Name | GitHub Handle | Main Contribution |
-|---|---|---|
-| Barry | [@barryz-cmu](https://github.com/barryz-cmu) | CUAD cleaning and imbalance analysis, tokenizer-aware chunking, and DistilRoBERTa training and evaluation. |
-| Jasmin Chan | [@tsunderii](https://github.com/tsunderii) | CUAD exploration, risk rubric, clause error analysis, evidence rules, calibration, and handoff documentation. |
-| Naeem | [@naeemexe](https://github.com/naeemexe) | TF-IDF baseline, initial risk-tier rules, DistilRoBERTa fine-tuning pipeline, and Colab notebooks. |
-| Saahi Venkatraghavan | [@s444hi](https://github.com/s444hi) | End-to-end pipeline and run results, model registration, single-contract inference, and pipeline tests. |
-| Tobias Lin | [@TobiasLin6](https://github.com/TobiasLin6) | CUAD JSON-to-DataFrame conversion and the rule-based contract scorer, ranked queue, and clause register. |
-
-### Challenge Advisor
-
-- Athina Gerodias (Accenture) provided the challenge brief and evaluation goals.
-
-### AI Studio Coach
-
-- Parth Dali maintained the challenge overview and added the CUAD data files.
-
-Hari Raghavan set up the initial repository and fellow onboarding materials.
