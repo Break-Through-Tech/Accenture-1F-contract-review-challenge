@@ -1,0 +1,31 @@
+bin,count,mean_probability,positive_fraction,split
+0,118,0.05892373,0.0,val raw
+1,102,0.14507762,0.019607844,val raw
+2,64,0.245293,0.046875,val raw
+3,38,0.34722796,0.13157895,val raw
+4,47,0.4484454,0.14893617,val raw
+5,43,0.55458856,0.27906978,val raw
+6,49,0.63872236,0.3265306,val raw
+7,55,0.7517099,0.4,val raw
+8,85,0.85683566,0.5764706,val raw
+9,159,0.94773626,0.9308176,val raw
+0,95,0.06396704,0.0,val temperature (out-of-fold)
+1,112,0.1468393,0.017857144,val temperature (out-of-fold)
+2,73,0.25188878,0.02739726,val temperature (out-of-fold)
+3,41,0.35240895,0.14634146,val temperature (out-of-fold)
+4,48,0.45165923,0.14583333,val temperature (out-of-fold)
+5,50,0.5567123,0.24,val temperature (out-of-fold)
+6,46,0.63834774,0.39130434,val temperature (out-of-fold)
+7,63,0.74857384,0.3968254,val temperature (out-of-fold)
+8,93,0.8553316,0.6451613,val temperature (out-of-fold)
+9,139,0.9412825,0.9496403,val temperature (out-of-fold)
+0,489,0.0505437,0.0020449897,test raw
+1,231,0.14397457,0.025974026,test raw
+2,164,0.24801013,0.103658535,test raw
+3,109,0.34907594,0.09174312,test raw
+4,85,0.44682053,0.14117648,test raw
+5,101,0.55248016,0.1980198,test raw
+6,107,0.64698434,0.26168224,test raw
+7,116,0.74852157,0.37068966,test raw
+8,180,0.8584237,0.6111111,test raw
+9,356,0.9434853,0.8988764,test raw

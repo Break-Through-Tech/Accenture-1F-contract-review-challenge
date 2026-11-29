@@ -180,6 +180,10 @@ The risk reference applies the rubric to CUAD clause annotations.
 [Independent advisor validation](evaluation/readiness.md)
 is still pending.
 
+The [five-epoch trustworthiness audit](evaluation/trustworthiness_results.md)
+reports evidence coverage, probability calibration, and how many
+CUAD-derived High contracts appear near the top of the review queue.
+
 ---
 
 ## Current status
