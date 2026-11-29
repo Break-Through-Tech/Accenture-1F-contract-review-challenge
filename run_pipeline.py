@@ -253,6 +253,7 @@ def cmd_score(cfg, args):
         data_dir = resolve(paths["data_dir"])
         cmd += [
             "--run", str(run_dir),
+            "--model-id", run_name,
             "--thresholds", str(thresholds_csv),
             "--threshold-scheme", score_cfg["threshold_scheme"],
             "--chunks", str(data_dir / "test_chunks.csv"),
@@ -331,6 +332,7 @@ def cmd_infer(cfg, args):
 
     result = infer_mod.infer_contract(
         args.contract, best_model_dir, labels_path, thresholds_csv, rubric_path, rules_path, (medium, high),
+        model_id=run_name,
     )
 
     print(infer_mod.format_report(result))
