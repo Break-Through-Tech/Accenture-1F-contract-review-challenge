@@ -30,6 +30,7 @@ Milestone #2 (October), Task #2: finalize chunking, prepare the tokenized datase
 3. **`evaluate.py`**: evaluates one or more trained runs from their saved predictions, with no retraining (Tasks #7, #8, #6).
    - Tunes a **per-category threshold** on validation chunks. Categories with fewer than 5 validation positives keep 0.5.
    - Reports per-category P/R/F1 at chunk and contract level, at 0.5 and at the tuned thresholds, plus macro F1 over all categories, the 19 risk-rubric categories and the 7 TF-IDF categories. Categories with no test positives (Price Restrictions) are excluded from macro averages rather than counted as F1 = 0.
+   - Reports threshold-independent per-category AP and macro AUPR for the same levels and category groups. Categories with no test positives have blank AP and are excluded from macro AUPR. See the [registered-run AP results](../evaluation/average_precision.md).
    - Compares contract-level F1 with the TF-IDF baseline (`tfidf_comparison.csv`).
    - Exports the top false positives and false negatives per category with chunk text (`error_analysis_<run>.csv`).
    - Writes to `training/outputs/evaluation/`.
