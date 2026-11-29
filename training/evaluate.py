@@ -11,6 +11,8 @@ for one or more runs and produces, in --out (default training/outputs/evaluation
   run_summary.csv               micro/macro F1 per run x threshold scheme, overall,
                                 on the 19 risk-rubric categories, and on the 7 TF-IDF
                                 baseline categories
+  per_category_ap_<run>.csv     test average precision by category and level
+  aupr_summary.csv              test macro AP by run and level for the same scopes
   tfidf_comparison.csv          contract-level P/R/F1 vs the TF-IDF baseline
   error_analysis_<run>.csv      top false positives / false negatives per category
                                 on test chunks (tuned thresholds), with chunk text
@@ -23,7 +25,9 @@ Decisions:
     Categories with fewer than --min-val-positives validation positives keep 0.5,
     since a threshold fit on a handful of examples is noise.
   - Macro averages skip categories with no test positives (Price Restrictions has
-    none in the official test split), so they are not counted as F1 = 0.
+    none in the official test split). Their per-category AP is blank.
+  - AP uses raw probabilities and sums precision weighted by recall increments.
+    It is computed once per level, independent of the classification threshold.
   - Contract-level score = max chunk probability, label = any chunk fully or
     partially contains the clause (same as train_distilroberta.py).
 
@@ -36,9 +40,12 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from sklearn.metrics import precision_recall_fscore_support
+from sklearn.metrics import average_precision_score, precision_recall_fscore_support
 
-from train_distilroberta import TFIDF_BASELINE_CATEGORIES, contract_level
+if __package__:
+    from .train_distilroberta import TFIDF_BASELINE_CATEGORIES, contract_level
+else:
+    from train_distilroberta import TFIDF_BASELINE_CATEGORIES, contract_level
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -112,11 +119,22 @@ def micro(probs, labels, masks, thresholds, cols):
     return precision_recall_fscore_support(y, pred, average="binary", zero_division=0)[2]
 
 
-def macro(df, names=None):
+def average_precision_by_category(probs, labels, masks, categories):
+    rows = []
+    for i, category in enumerate(categories):
+        keep = masks[:, i] > 0
+        y = labels[keep, i].astype(int)
+        support = int(y.sum())
+        ap = average_precision_score(y, probs[keep, i]) if support else np.nan
+        rows.append({"category": category, "support": support, "average_precision": ap})
+    return pd.DataFrame(rows)
+
+
+def macro(df, names=None, *, metric="f1"):
     df = df[df["support"] > 0]
     if names is not None:
         df = df[df["category"].map(norm).isin({norm(n) for n in names})]
-    return round(float(df["f1"].mean()), 3)
+    return round(float(df[metric].mean()), 3)
 
 
 def error_analysis(test, thresholds, categories, chunks, top_n):
@@ -156,7 +174,7 @@ def main():
     chunks = pd.read_csv(Path(args.data_dir) / "test_chunks.csv")
     risk_names = pd.read_csv(REPO_ROOT / "evaluation/risk_categories.csv")["category"].tolist()
 
-    summary, comparison = [], []
+    summary, comparison, aupr_summary = [], [], []
     for run in args.runs:
         name = Path(run).name
         val, test = load(run, "val"), load(run, "test")
@@ -175,13 +193,27 @@ def main():
 
         c_probs, c_labels, c_masks = contract_level(
             test["probs"], test["labels"], test["masks"], list(test["contract_title"]))
+        test_by_level = {
+            "chunk": (test["probs"], test["labels"], test["masks"]),
+            "contract": (c_probs, c_labels, c_masks),
+        }
+
+        per_cat_ap = []
+        for level, (p, l, m) in test_by_level.items():
+            ap = average_precision_by_category(p, l, m, categories)
+            per_cat_ap.append(ap.assign(level=level))
+            aupr_summary.append({
+                "run": name,
+                "level": level,
+                "macro_aupr_all": macro(ap, metric="average_precision"),
+                "macro_aupr_risk19": macro(ap, risk_names, metric="average_precision"),
+                "macro_aupr_tfidf7": macro(ap, TFIDF_BASELINE_CATEGORIES, metric="average_precision"),
+            })
+        pd.concat(per_cat_ap).to_csv(out / f"per_category_ap_{name}.csv", index=False)
 
         per_cat = []
         for scheme in ["0.5", "tuned"]:
-            for level, (p, l, m) in {
-                "chunk": (test["probs"], test["labels"], test["masks"]),
-                "contract": (c_probs, c_labels, c_masks),
-            }.items():
+            for level, (p, l, m) in test_by_level.items():
                 th = [0.5] * len(categories) if scheme == "0.5" else tuned[level]["threshold"].tolist()
                 df = metrics(p, l, m, categories, th)
                 per_cat.append(df.assign(level=level, threshold_scheme=scheme))
@@ -209,10 +241,14 @@ def main():
 
     summary_df = pd.DataFrame(summary)
     summary_df.to_csv(out / "run_summary.csv", index=False)
+    aupr_df = pd.DataFrame(aupr_summary)
+    aupr_df.to_csv(out / "aupr_summary.csv", index=False)
     comp = pd.DataFrame(comparison).pivot(index="category", columns="model", values="f1")
     comp.to_csv(out / "tfidf_comparison.csv")
 
     print(summary_df.to_string(index=False))
+    print("\nMacro AUPR from test probabilities:")
+    print(aupr_df.to_string(index=False))
     print("\nContract-level F1 vs TF-IDF baseline:")
     print(comp.to_string())
     print(f"\nWrote evaluation to {out}")
