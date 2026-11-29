@@ -42,6 +42,8 @@ import argparse
 import copy
 import json
 import re
+from hashlib import sha256
+from numbers import Real
 from pathlib import Path
 
 import numpy as np
@@ -49,6 +51,16 @@ import pandas as pd
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BUCKETS = ["Low", "Medium", "High"]
+UNGROUNDED_EVIDENCE = {
+    "evidence_status": "Needs Manual Review",
+    "evidence_detail": "Selected text could not be verified at its source location.",
+    "evidence_paragraph_index": None,
+    "evidence_start_char": None,
+    "evidence_end_char": None,
+    "candidate_start_char": None,
+    "candidate_end_char": None,
+    "evidence": "",
+}
 
 
 def norm(name):
@@ -63,24 +75,72 @@ def get_category(qa):
     return re.sub(r"_\d+$", "", qa["id"].split("__", 1)[1])
 
 
-def load_gold(path):
+def load_gold(path, source_texts=None):
     """{title: {category: entry}} from CUAD annotations; a category is present if it has any answer."""
     dataset = json.loads(Path(path).read_text(encoding="utf-8"))
     contracts = {}
     for item in dataset["data"]:
         found = {}
-        for p in item["paragraphs"]:
+        for paragraph_index, p in enumerate(item["paragraphs"]):
+            if source_texts is not None:
+                source_texts[(item["title"], paragraph_index)] = p["context"]
             for qa in p["qas"]:
                 answers = qa.get("answers", [])
                 cat = get_category(qa)
                 if answers and cat not in found:
-                    found[cat] = {"confidence": 1.0, "evidence": answers[0]["text"], "source": "annotation"}
+                    answer = answers[0]
+                    entry = {"confidence": 1.0, "evidence": answer["text"], "source": "annotation"}
+                    if source_texts is not None:
+                        start = answer.get("answer_start")
+                        end = start + len(answer["text"]) if isinstance(start, int) else None
+                        entry["grounding"] = ground_evidence(
+                            p["context"], paragraph_index, start, end, answer["text"], annotation=True,
+                        )
+                    found[cat] = entry
         contracts[item["title"]] = found
     return contracts
 
 
+def ground_evidence(original, paragraph_index, start, end, chunk, pattern=None, *, annotation=False):
+    """Verify the source slice, then localize a rule match within one sentence."""
+    result = UNGROUNDED_EVIDENCE.copy()
+    if original is None or not chunk.strip():
+        return result
+    if not isinstance(start, Real) or not isinstance(end, Real) or not 0 <= start < end <= len(original):
+        return result
+    if start != int(start) or end != int(end):
+        return result
+    start, end = int(start), int(end)
+    source_chunk = original[start:end]
+    if source_chunk != chunk and source_chunk.replace("\r\n", "\n").replace("\r", "\n") != chunk:
+        return result
+    result.update(evidence_paragraph_index=int(paragraph_index),
+                  candidate_start_char=start, candidate_end_char=end)
+    if annotation:
+        match_start, match_end = start, end
+        detail = "Verified CUAD annotation."
+    elif pattern:
+        sentences = re.finditer(r"\S.*?(?:[.!?](?=\s|$)|\n[ \t]*\n|\Z)", source_chunk, re.S)
+        for sentence in sentences:
+            if re.search(pattern, sentence[0]):
+                match_start = start + sentence.start()
+                match_end = start + sentence.start() + len(sentence[0].rstrip())
+                detail = "Evidence rule matched within a verified source sentence."
+                break
+        else:
+            result["evidence_detail"] = "The rule matched the chunk, but no single sentence supported it."
+            return result
+    else:
+        result["evidence_detail"] = "Chunk-level prediction without a verified supporting span."
+        return result
+    result.update(evidence_status="Grounded", evidence_detail=detail,
+                  evidence_start_char=match_start, evidence_end_char=match_end,
+                  evidence=original[match_start:match_end])
+    return result
+
+
 def load_model(run, thresholds_path, chunks_path, scheme, evidence_rules, split="test",
-               predictions_path=None):
+               predictions_path=None, source_texts=None):
     """{title: {category: entry}} from saved split predictions (max probability over chunks)."""
     path = predictions_path or Path(run) / f"predictions_{split}.npz"
     with np.load(path) as pred:
@@ -100,7 +160,7 @@ def load_model(run, thresholds_path, chunks_path, scheme, evidence_rules, split=
         matched_chunks["contract_title"].astype(str).to_numpy(), titles.astype(str)
     ):
         raise ValueError(f"Prediction chunk titles do not align with {chunks_path}")
-    texts = matched_chunks["chunk_text"].to_numpy()
+    texts = matched_chunks["chunk_text"].fillna("").to_numpy()
 
     if scheme == "tuned":
         th = pd.read_csv(thresholds_path)
@@ -122,24 +182,35 @@ def load_model(run, thresholds_path, chunks_path, scheme, evidence_rules, split=
             matching_rows = []
             if rule:
                 matching_rows = [r for r in rows if re.search(rule["pattern"], texts[r])]
+            evidence_row = matching_rows[0] if matching_rows else best
             if conf >= thresholds[i]:
-                entry = {"confidence": conf, "evidence": texts[best], "source": "model"}
+                entry = {"confidence": conf, "evidence": texts[evidence_row], "source": "model"}
                 if rule and matching_rows:
-                    entry["evidence"] = texts[matching_rows[0]]
                     entry["rule_reason"] = f"Evidence rule matched: {rule['name']}"
                     entry["source"] = "model, evidence rule matched"
                 elif rule:
                     entry["confidence"] = conf * rule["multiplier_if_missing"]
                     entry["rule_reason"] = f"Evidence rule not found: {rule['name']}"
                     entry["source"] = "model, evidence rule missing (downweighted)"
-                found[cat] = entry
             elif rule and matching_rows and "backstop_confidence" in rule:
-                found[cat] = {
+                entry = {
                     "confidence": rule["backstop_confidence"],
-                    "evidence": texts[matching_rows[0]],
+                    "evidence": texts[evidence_row],
                     "source": "keyword backstop",
                     "rule_reason": f"Evidence backstop matched: {rule['name']}",
                 }
+            else:
+                continue
+            entry["model_confidence"] = conf
+            if source_texts is not None:
+                chunk = matched_chunks.iloc[evidence_row]
+                paragraph_index = chunk.get("paragraph_index", 0)
+                original = source_texts.get((str(title), paragraph_index))
+                entry["grounding"] = ground_evidence(
+                    original, paragraph_index, chunk.get("start_char"), chunk.get("end_char"),
+                    texts[evidence_row], rule["pattern"] if matching_rows else None,
+                )
+            found[cat] = entry
         contracts[str(title)] = found
     return contracts
 
@@ -154,10 +225,14 @@ def score_contract(found, levels, rules):
     for cat, entry in found.items():
         level = levels.get(norm(cat), (None, None))[0]
         points = weights[level] * entry["confidence"] if level else 0.0
+        grounding = entry.get("grounding", UNGROUNDED_EVIDENCE)
         register.append({"category": levels.get(norm(cat), (None, cat))[1], "risk_level": level or "Unrated",
                  "confidence": round(entry["confidence"], 3), "points": round(points, 3),
+                 "model_confidence": entry.get("model_confidence"),
                  "source": entry["source"], "rule_reason": entry.get("rule_reason", ""),
-                 "evidence": entry["evidence"]})
+                 "score_reason": (f"{level} category weight {weights[level]:g} × scoring confidence"
+                                  if level else "Category outside the scored risk rubric"),
+                 **grounding})
         if points:
             reasons.append((f"{register[-1]['category']} ({level}, p={entry['confidence']:.2f})", points))
 
@@ -194,7 +269,11 @@ def score_all(contracts, levels, rules):
                      "high_risk_clauses": n_high, "medium_risk_clauses": n_medium,
                      "reasons": "; ".join(f"{name} +{p:.2f}" for name, p in reasons)})
         register += [{"contract_title": title, **r} for r in reg]
-    return pd.DataFrame(rows), pd.DataFrame(register)
+    register_columns = [
+        "contract_title", "category", "risk_level", "confidence", "points", "model_confidence",
+        "source", "rule_reason", "score_reason", *UNGROUNDED_EVIDENCE,
+    ]
+    return pd.DataFrame(rows), pd.DataFrame(register, columns=register_columns)
 
 
 def cutoffs(train_scores, rules):
@@ -281,6 +360,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", choices=["gold", "model"], required=True)
     ap.add_argument("--run", help="run directory from train_distilroberta.py (model source)")
+    ap.add_argument("--model-id", help="checkpoint or registered run identifier for the clause register")
     ap.add_argument("--predictions", help="explicit test predictions NPZ (defaults to the run directory)")
     ap.add_argument("--thresholds", help="thresholds_<run>.csv from evaluate.py "
                     "(default training/outputs/evaluation/thresholds_<run name>.csv)")
@@ -295,9 +375,11 @@ def main():
 
     rubric = pd.read_csv(args.rubric)
     levels = {norm(c): (lvl, c) for c, lvl in zip(rubric["category"], rubric["initial_risk"])}
-    rules = json.loads(Path(args.rules).read_text(encoding="utf-8"))
+    rule_bytes = Path(args.rules).read_bytes()
+    rules = json.loads(rule_bytes)
     train_gold = load_gold(args.train)
-    test_gold = load_gold(args.test)
+    source_texts = {}
+    test_gold = load_gold(args.test, source_texts)
 
     if args.source == "gold":
         contracts = test_gold
@@ -308,7 +390,8 @@ def main():
         name = Path(args.run).name
         thresholds = args.thresholds or REPO_ROOT / f"training/outputs/evaluation/thresholds_{name}.csv"
         contracts = load_model(args.run, thresholds, args.chunks, args.threshold_scheme,
-                               rules["evidence_rules"], predictions_path=args.predictions)
+                               rules["evidence_rules"], predictions_path=args.predictions,
+                               source_texts=source_texts)
         out = Path(args.out or REPO_ROOT / f"risk/outputs/model_{name}")
     out.mkdir(parents=True, exist_ok=True)
 
@@ -318,6 +401,11 @@ def main():
     cols = ["rank", "contract_title", "risk_bucket", "score", "severity_floor",
             "high_risk_clauses", "medium_risk_clauses", "reasons"]
     df[cols].to_csv(out / "contract_scores.csv", index=False)
+    register["model_id"] = (args.model_id or name) if args.source == "model" else None
+    register["risk_rule_version"] = "sha256:" + sha256(rule_bytes).hexdigest()
+    for column in ("evidence_paragraph_index", "evidence_start_char", "evidence_end_char",
+                   "candidate_start_char", "candidate_end_char"):
+        register[column] = register[column].astype("Int64")
     register.sort_values(["contract_title", "points"], ascending=[True, False]).to_csv(
         out / "clause_register.csv", index=False)
 
