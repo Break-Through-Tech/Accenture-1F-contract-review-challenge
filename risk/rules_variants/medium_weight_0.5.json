@@ -1,0 +1,5 @@
+{
+	"name": "Medium weight 0.5",
+	"_about": "Halves the contribution of Medium clauses (default Medium = 1).",
+	"override": {"level_weights": {"Medium": 0.5}}
+}

@@ -1,0 +1,5 @@
+{
+	"name": "No severity floor",
+	"_about": "Disables signal 2 by lowering the floor bucket to Low, which makes the floor a no-op in assign_buckets. Buckets then follow the score alone.",
+	"override": {"severity_floor": {"floor_bucket": "Low"}}
+}

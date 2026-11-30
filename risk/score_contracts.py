@@ -415,10 +415,15 @@ def assign_buckets(df, cuts, rules):
     return pd.Series([BUCKETS[i] for i in idx], index=df.index)
 
 
-def run(contracts, train_gold, levels, rules):
-    """Score contracts with cutoffs taken from the training contracts under the same rules."""
-    train_df, _ = score_all(train_gold, levels, rules)
-    cuts = cutoffs(train_df["score"], rules)
+def run(contracts, train_gold, levels, rules, cuts=None):
+    """Score contracts with cutoffs taken from the training contracts under the same rules.
+
+    Pass `cuts` to reuse a cutoff pair computed elsewhere, which risk/compare_weightings.py
+    uses to hold the default rules' cutoffs fixed while varying the scoring weights.
+    """
+    if cuts is None:
+        train_df, _ = score_all(train_gold, levels, rules)
+        cuts = cutoffs(train_df["score"], rules)
     df, register = score_all(contracts, levels, rules)
     df["risk_bucket"] = assign_buckets(df, cuts, rules)
     return df, register, cuts

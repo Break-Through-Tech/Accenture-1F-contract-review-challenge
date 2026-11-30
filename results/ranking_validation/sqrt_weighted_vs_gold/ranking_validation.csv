@@ -1,0 +1,15 @@
+metric,value,ci_low,ci_high,bootstrap_samples,n_contracts,n_bootstrap,seed,model_path,reference_path
+spearman,0.8809442887987855,0.8178262078870294,0.9228382041755906,2000,102,2000,42,risk/outputs/sqrt_weighted/model/contract_scores.csv,risk/outputs/sqrt_weighted_run1/gold/contract_scores.csv
+kendall_tau_b,0.7277454706968137,0.6552607907981916,0.791509031829906,2000,102,2000,42,risk/outputs/sqrt_weighted/model/contract_scores.csv,risk/outputs/sqrt_weighted_run1/gold/contract_scores.csv
+bucket_agreement,0.7450980392156863,0.6568627450980392,0.8235294117647058,2000,102,2000,42,risk/outputs/sqrt_weighted/model/contract_scores.csv,risk/outputs/sqrt_weighted_run1/gold/contract_scores.csv
+cohens_kappa,0.5979381443298968,0.4600519918371876,0.7200392322881037,2000,102,2000,42,risk/outputs/sqrt_weighted/model/contract_scores.csv,risk/outputs/sqrt_weighted_run1/gold/contract_scores.csv
+quadratic_weighted_kappa,0.7650602409638554,0.6648546245605021,0.8425195855973463,2000,102,2000,42,risk/outputs/sqrt_weighted/model/contract_scores.csv,risk/outputs/sqrt_weighted_run1/gold/contract_scores.csv
+top5_overlap,0.8,0.25,1.0,2000,102,2000,42,risk/outputs/sqrt_weighted/model/contract_scores.csv,risk/outputs/sqrt_weighted_run1/gold/contract_scores.csv
+top10_overlap,0.6,0.42857142857142855,1.0,2000,102,2000,42,risk/outputs/sqrt_weighted/model/contract_scores.csv,risk/outputs/sqrt_weighted_run1/gold/contract_scores.csv
+top20_overlap,0.75,0.6,0.9090909090909091,2000,102,2000,42,risk/outputs/sqrt_weighted/model/contract_scores.csv,risk/outputs/sqrt_weighted_run1/gold/contract_scores.csv
+precision_low,0.7058823529411765,0.574468085106383,0.8301886792452831,2000,102,2000,42,risk/outputs/sqrt_weighted/model/contract_scores.csv,risk/outputs/sqrt_weighted_run1/gold/contract_scores.csv
+recall_low,0.9473684210526315,0.8610949612403102,1.0,2000,102,2000,42,risk/outputs/sqrt_weighted/model/contract_scores.csv,risk/outputs/sqrt_weighted_run1/gold/contract_scores.csv
+precision_medium,0.7941176470588235,0.6470588235294118,0.9285714285714286,2000,102,2000,42,risk/outputs/sqrt_weighted/model/contract_scores.csv,risk/outputs/sqrt_weighted_run1/gold/contract_scores.csv
+recall_medium,0.5869565217391305,0.441843365253078,0.7222517730496452,2000,102,2000,42,risk/outputs/sqrt_weighted/model/contract_scores.csv,risk/outputs/sqrt_weighted_run1/gold/contract_scores.csv
+precision_high,0.7647058823529411,0.5384615384615384,0.9523809523809523,2000,102,2000,42,risk/outputs/sqrt_weighted/model/contract_scores.csv,risk/outputs/sqrt_weighted_run1/gold/contract_scores.csv
+recall_high,0.7222222222222222,0.5,0.9230769230769231,2000,102,2000,42,risk/outputs/sqrt_weighted/model/contract_scores.csv,risk/outputs/sqrt_weighted_run1/gold/contract_scores.csv

@@ -1,0 +1,5 @@
+{
+	"name": "No missing-protection points",
+	"_about": "Drops signal 3. Those points fire on a non-detection, so a missed liability cap adds points to a contract that may well contain one.",
+	"override": {"missing_protections": []}
+}
