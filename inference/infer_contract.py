@@ -21,7 +21,9 @@ is the thin CLI wrapper around infer_contract().
 
 import importlib.util
 import json
+import re
 import tempfile
+from bisect import bisect_left
 from hashlib import sha256
 from pathlib import Path
 
@@ -83,7 +85,7 @@ def read_contract_text(contract_path):
     if not path.is_file():
         raise FileNotFoundError(f"Contract file not found: {path}")
     try:
-        text = path.read_text(encoding="utf-8")
+        text = path.read_bytes().decode("utf-8")
     except (UnicodeDecodeError, OSError) as exc:
         raise ValueError(f"Could not read {path} as UTF-8 text: {exc}") from exc
     if not text.strip():
@@ -140,7 +142,10 @@ def classify_chunks(model, tokenizer, chunk_texts, device, max_length=512, batch
     return torch.cat(all_probs).numpy()
 
 
-def detect_clauses(contract_title, categories, probs, chunk_texts, thresholds_csv, evidence_rules, scheme="tuned"):
+def detect_clauses(
+    contract_title, categories, probs, chunk_texts, thresholds_csv, evidence_rules, scheme="tuned",
+    *, original_text=None, chunks=None,
+):
     """Apply per-category thresholds and evidence-rule regex checks the same way
     risk.score_contracts.load_model() does for the full test set, by handing it
     this one contract's chunks shaped as the predictions npz + chunks csv it
@@ -156,8 +161,20 @@ def detect_clauses(contract_title, categories, probs, chunk_texts, thresholds_cs
             chunk_index=np.arange(len(chunk_texts)),
         )
         chunks_csv = tmp / "chunks.csv"
-        pd.DataFrame({"chunk_text": chunk_texts, "contract_title": contract_title}).to_csv(chunks_csv, index=False)
-        contracts = load_model(tmp, thresholds_csv, chunks_csv, scheme, evidence_rules)
+        chunk_data = pd.DataFrame({"chunk_text": chunk_texts, "contract_title": contract_title})
+        source_texts = None
+        if original_text is not None and chunks is not None:
+            # Model input uses universal newlines as before. Map its chunk
+            # boundaries back to the original UTF-8 text for exact quotes.
+            crlf_positions = [m.start() - i for i, m in enumerate(re.finditer("\r\n", original_text))]
+            for key in ("start_char", "end_char"):
+                chunk_data[key] = [
+                    chunk[key] + bisect_left(crlf_positions, chunk[key]) for chunk in chunks
+                ]
+            source_texts = {(contract_title, 0): original_text}
+        chunk_data.to_csv(chunks_csv, index=False)
+        contracts = load_model(tmp, thresholds_csv, chunks_csv, scheme, evidence_rules,
+                               source_texts=source_texts)
     return contracts.get(contract_title, {})
 
 
@@ -210,10 +227,12 @@ def score_and_bucket(found, levels, rules, cuts):
 def infer_contract(
     contract_path, best_model_dir, labels_path, thresholds_csv, rubric_path, rules_path, cuts,
     max_tokens=CHUNK_MAX_TOKENS, overlap=CHUNK_OVERLAP, max_length=512, threshold_scheme="tuned",
+    *, model_id=None,
 ):
     """Run the full single-contract pipeline and return a JSON-able result dict."""
     contract_path = Path(contract_path)
-    text = read_contract_text(contract_path)
+    original_text = read_contract_text(contract_path)
+    text = original_text.replace("\r\n", "\n").replace("\r", "\n")
     title = contract_path.stem
 
     categories = load_categories(labels_path)
@@ -226,12 +245,19 @@ def infer_contract(
     chunk_texts = [c["text"] for c in chunks]
     probs = classify_chunks(model, tokenizer, chunk_texts, device, max_length)
 
-    rules = json.loads(Path(rules_path).read_text(encoding="utf-8"))
+    rule_bytes = Path(rules_path).read_bytes()
+    rules = json.loads(rule_bytes)
     rubric = pd.read_csv(rubric_path)
     levels = {norm(c): (lvl, c) for c, lvl in zip(rubric["category"], rubric["initial_risk"])}
 
-    found = detect_clauses(title, categories, probs, chunk_texts, thresholds_csv, rules["evidence_rules"], threshold_scheme)
+    found = detect_clauses(
+        title, categories, probs, chunk_texts, thresholds_csv, rules["evidence_rules"], threshold_scheme,
+        original_text=original_text, chunks=chunks,
+    )
     score, reasons, floor, register, bucket = score_and_bucket(found, levels, rules, cuts)
+    version = "sha256:" + sha256(rule_bytes).hexdigest()
+    for clause in register:
+        clause.update(model_id=model_id or str(best_model_dir), risk_rule_version=version)
 
     return {
         "contract_title": title,
@@ -262,8 +288,13 @@ def format_report(result):
         lines.append(
             f"  [{c['risk_level']:>8}] {c['category']:<45} conf={c['confidence']:.2f}  +{c['points']:.2f}  ({c['source']})"
         )
-        evidence = " ".join(c["evidence"].split())
-        lines.append(f"            evidence: {evidence[:160]}")
+        lines.append(f"            {c['evidence_status']}: {c['evidence_detail']}")
+        if c["evidence"]:
+            lines.append(f"            chars {c['evidence_start_char']}–{c['evidence_end_char']}: {c['evidence']}")
+        elif c["candidate_start_char"] is not None:
+            lines.append(f"            candidate chunk chars {c['candidate_start_char']}–{c['candidate_end_char']}")
+        if c["rule_reason"]:
+            lines.append(f"            {c['rule_reason']}")
 
     lines.append("")
     lines.append("Top reasons:")

@@ -3,10 +3,12 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+import numpy as np
 import pandas as pd
 
-from inference.infer_contract import chunk_contract, detect_clauses, get_or_compute_cutoffs, score_and_bucket
+from inference.infer_contract import chunk_contract, detect_clauses, get_or_compute_cutoffs, infer_contract, score_and_bucket
 from risk.score_contracts import assign_buckets, norm, score_all
 
 
@@ -63,13 +65,13 @@ class DetectClausesTests(unittest.TestCase):
         rules_path = Path(__file__).parents[1] / "risk" / "risk_rules.json"
         cls.evidence_rules = json.loads(rules_path.read_text(encoding="utf-8"))["evidence_rules"]
 
-    def detect(self, categories, probs, texts):
+    def detect(self, categories, probs, texts, **source):
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
         thresholds_csv = Path(temp_dir.name) / "thresholds.csv"
         pd.DataFrame({"category": categories, "level": ["contract"] * len(categories),
                       "threshold": [0.5] * len(categories)}).to_csv(thresholds_csv, index=False)
-        return detect_clauses("sample-contract", categories, probs, texts, thresholds_csv, self.evidence_rules)
+        return detect_clauses("sample-contract", categories, probs, texts, thresholds_csv, self.evidence_rules, **source)
 
     def test_below_threshold_category_is_not_detected(self):
         found = self.detect(["Anti-Assignment"], [[0.2]], ["No party may assign this agreement."])
@@ -98,6 +100,88 @@ class DetectClausesTests(unittest.TestCase):
         entry = found["Termination For Convenience"]
         self.assertEqual(entry["source"], "model, evidence rule matched")
         self.assertEqual(entry["confidence"], 0.8)
+
+    def test_localization_can_verify_another_qualifying_chunk_without_changing_detection(self):
+        highest = "Reports are issued quarterly."
+        supporting = "This agreement may not be assigned without prior written consent."
+        original = highest + "\n\n" + supporting
+        chunks = [{"start_char": 0, "end_char": len(highest)},
+                  {"start_char": len(highest) + 2, "end_char": len(original)}]
+        inputs = (["Anti-Assignment"], [[0.9], [0.7]], [highest, supporting])
+        before = self.detect(*inputs)["Anti-Assignment"]
+        after = self.detect(*inputs, original_text=original, chunks=chunks)["Anti-Assignment"]
+        grounding = after.pop("grounding")
+
+        self.assertEqual(before, after)
+        self.assertEqual(grounding["evidence_status"], "Grounded")
+        self.assertEqual(grounding["evidence"], supporting)
+        self.assertEqual(original[grounding["evidence_start_char"]:grounding["evidence_end_char"]], supporting)
+
+    def test_localization_ignores_a_cue_in_a_below_threshold_chunk(self):
+        highest = "The agreement was signed on Monday."
+        supporting = "This agreement may not be assigned without prior written consent."
+        original = highest + "\n\n" + supporting
+        chunks = [{"start_char": 0, "end_char": len(highest)},
+                  {"start_char": len(highest) + 2, "end_char": len(original)}]
+        found = self.detect(["Anti-Assignment"], [[0.9], [0.3]], [highest, supporting],
+                            original_text=original, chunks=chunks)
+        grounding = found["Anti-Assignment"]["grounding"]
+        self.assertEqual(grounding["evidence_status"], "Needs Manual Review")
+        self.assertEqual(grounding["evidence"], "")
+
+    def test_existing_scoring_rule_can_ground_a_later_matching_chunk(self):
+        first_match = "A merger is planned. The supplier may terminate."
+        supporting = "Following a merger, the counterparty may terminate this agreement."
+        original = first_match + "\n\n" + supporting
+        chunks = [{"start_char": 0, "end_char": len(first_match)},
+                  {"start_char": len(first_match) + 2, "end_char": len(original)}]
+        inputs = (["Change Of Control"], [[0.9], [0.1]], [first_match, supporting])
+        before = self.detect(*inputs)["Change Of Control"]
+        after = self.detect(*inputs, original_text=original, chunks=chunks)["Change Of Control"]
+        grounding = after.pop("grounding")
+
+        self.assertEqual(before, after)
+        self.assertEqual(grounding["evidence"], supporting)
+        self.assertEqual(grounding["evidence_status"], "Grounded")
+
+
+class EvidenceOutputTests(unittest.TestCase):
+    def test_inference_json_keeps_exact_source_text_and_flags_ungrounded_prediction(self):
+        root = Path(__file__).resolve().parents[1]
+        categories = ["Termination For Convenience", "Anti-Assignment"]
+        quote = "Either party may terminate\r\nthis agreement at any time."
+        original = "Préface.\r\n\r\n" + quote + " The parties reserve other rights."
+        with tempfile.TemporaryDirectory() as directory:
+            sample = Path(directory) / "contract.txt"
+            sample.write_bytes(original.encode("utf-8"))
+            thresholds = Path(directory) / "thresholds.csv"
+            pd.DataFrame({"category": categories, "level": "contract", "threshold": 0.5}).to_csv(
+                thresholds, index=False,
+            )
+            with (
+                patch("inference.infer_contract.load_categories", return_value=categories),
+                patch("inference.infer_contract.load_classifier", return_value=(None, FakeTokenizer())),
+                patch("inference.infer_contract.classify_chunks", return_value=np.array([[0.8, 0.9]])),
+            ):
+                result = infer_contract(
+                    sample, "checkpoint", None, thresholds, root / "evaluation/risk_categories.csv",
+                    root / "risk/risk_rules.json", (10.0, 16.0), model_id="registered-run",
+                )
+            saved = Path(directory) / "clauses.json"
+            saved.write_text(json.dumps(result), encoding="utf-8")
+            grounded, manual = json.loads(saved.read_text(encoding="utf-8"))["clauses"]
+
+        self.assertEqual(grounded["evidence_status"], "Grounded")
+        self.assertEqual(grounded["evidence"], quote)
+        self.assertEqual(original[grounded["evidence_start_char"]:grounded["evidence_end_char"]], quote)
+        self.assertEqual(grounded["model_confidence"], 0.8)
+        self.assertEqual(grounded["model_id"], "registered-run")
+        self.assertRegex(grounded["risk_rule_version"], "^sha256:[0-9a-f]{64}$")
+        self.assertIn("Evidence rule matched", grounded["rule_reason"])
+        self.assertEqual(manual["evidence_status"], "Needs Manual Review")
+        self.assertEqual(manual["evidence"], "")
+        self.assertIsNone(manual["evidence_start_char"])
+        self.assertEqual(manual["points"], 0.9)
 
 
 class ScoreAndBucketTests(unittest.TestCase):

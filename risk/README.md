@@ -36,12 +36,20 @@ Outputs go to `risk/outputs/sqrt_weighted_run1/model/`.
 | File | Contents |
 |---|---|
 | `contract_scores.csv` | Rank, bucket, score, High/Medium clause counts and every reason with its points |
-| `clause_register.csv` | One row per detected clause: category, risk level, confidence, points, source, named `rule_reason`, and evidence text |
+| `clause_register.csv` | One row per detection with model and scoring confidence, risk level, points, score and rule reasons, source location, evidence status, and model/rule provenance |
 | `sensitivity.csv` | How many contracts change bucket, and rank correlation with the default, when cutoffs move ±5 points or level weights change |
 | `model_vs_gold.csv` | (model) Rank correlation and bucket agreement with the gold ranking under the same rules |
 | `evidence_rules_check.csv` | (model) Contract-level precision/recall of the Change Of Control evidence backstop against annotations |
 
 ## Results and interpretation
+
+The clause register and single-contract JSON use the same evidence fields.
+`Grounded` means the evidence is an exact slice of the source and matches
+the existing evidence rule within one sentence or is a verified CUAD
+annotation. `Needs Manual Review` leaves the quote and its offsets blank.
+When the candidate chunk can be verified, its offsets remain available for
+inspection. See the [evidence report](../evaluation/clause_evidence.md) for
+the offset convention and example outputs.
 
 The [calibration report](../evaluation/risk_calibration.md) contains the current
 test results and committed baseline comparison. The CUAD-derived reference
