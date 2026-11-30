@@ -27,11 +27,23 @@ With --out-dir, writes three CSVs into that folder:
   bucket_confusion.csv     the 3x3 matrix, reference rows against model columns
   per_bucket_metrics.csv   counts, precision and recall for each bucket
 
+With --paired-model, a second ranking is scored against the same reference and
+every metric difference gets a paired-bootstrap interval. Both comparisons are
+resampled on the same draw of contracts, which cancels the sampling noise they
+share and is the only way to tell a real gap between two models apart from the
+noise floor of the test set.
+
 Usage:
     python -m risk.validate_rankings \
         --model risk/outputs/sqrt_weighted_run1/model/contract_scores.csv \
         --reference risk/outputs/sqrt_weighted_run1/gold/contract_scores.csv \
         --out-dir results/ranking_validation/run1_vs_gold
+
+    python -m risk.validate_rankings \
+        --model risk/outputs/sqrt_weighted_run1/model/contract_scores.csv \
+        --paired-model risk/outputs/sqrt_weighted/model/contract_scores.csv \
+        --reference risk/outputs/sqrt_weighted_run1/gold/contract_scores.csv \
+        --paired-out results/ranking_validation/paired_model_difference.csv
 """
 
 import argparse
@@ -259,6 +271,102 @@ def validate(model, reference, n_boot=DEFAULT_BOOTSTRAP, seed=DEFAULT_SEED, alph
     return pd.DataFrame(rows), confusion_matrix(joined), per_bucket_precision_recall(joined)
 
 
+def align_against_reference(model, paired_model, reference):
+    """Join both models to the same reference, on the contracts all three share.
+
+    Returns two row-aligned joined frames. join_rankings sorts by title and both
+    sides carry the same title set, so row i of each frame is the same contract.
+    """
+    shared = (set(model["contract_title"]) & set(paired_model["contract_title"])
+              & set(reference["contract_title"]))
+    if not shared:
+        raise ValueError("The two models and the reference share no contract titles")
+
+    def restrict(df):
+        return df[df["contract_title"].isin(shared)]
+
+    left = join_rankings(restrict(model), restrict(reference))
+    right = join_rankings(restrict(paired_model), restrict(reference))
+    if not left["contract_title"].equals(right["contract_title"]):
+        raise ValueError("The two joined comparisons are not row aligned")
+    return left, right
+
+
+def paired_differences(model, paired_model, reference, n_boot=DEFAULT_BOOTSTRAP,
+                       seed=DEFAULT_SEED, alpha=0.05):
+    """Per-metric difference between two rankings scored against the same reference.
+
+    The difference is `paired_model` minus `model`. Each bootstrap draw resamples
+    contracts once and scores BOTH comparisons on that same draw, so the shared
+    sampling noise cancels and the interval covers the gap itself. An interval
+    that straddles zero means this test set cannot separate the two rankings.
+
+    Returns a DataFrame: metric, value_model, value_paired_model, difference,
+    ci_low, ci_high, bootstrap_samples.
+    """
+    left, right = align_against_reference(model, paired_model, reference)
+    point_model, point_paired = all_metrics(left), all_metrics(right)
+
+    rng = np.random.default_rng(seed)
+    n = len(left)
+    samples = []
+    for _ in range(n_boot):
+        picks = rng.integers(0, n, size=n)
+        before = all_metrics(left.iloc[picks].reset_index(drop=True))
+        after = all_metrics(right.iloc[picks].reset_index(drop=True))
+        samples.append({metric: after[metric] - before[metric] for metric in before})
+    replicates = pd.DataFrame(samples, columns=list(point_model))
+
+    rows = []
+    for metric in point_model:
+        values = replicates[metric].to_numpy(dtype=float)
+        valid = values[~np.isnan(values)]
+        if valid.size:
+            low, high = np.percentile(valid, [100 * alpha / 2, 100 * (1 - alpha / 2)])
+        else:
+            low, high = float("nan"), float("nan")
+        rows.append({"metric": metric, "value_model": point_model[metric],
+                     "value_paired_model": point_paired[metric],
+                     "difference": point_paired[metric] - point_model[metric],
+                     "ci_low": float(low), "ci_high": float(high),
+                     "bootstrap_samples": int(valid.size)})
+    return pd.DataFrame(rows)
+
+
+def write_paired_outputs(out_path, table, model_path, paired_model_path, reference_path,
+                         n_contracts, n_bootstrap, seed):
+    """Write the paired difference table to out_path, provenance on every row."""
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    table = table.copy()
+    table["n_contracts"] = n_contracts
+    table["n_bootstrap"] = n_bootstrap
+    table["seed"] = seed
+    table["model_path"] = str(model_path)
+    table["paired_model_path"] = str(paired_model_path)
+    table["reference_path"] = str(reference_path)
+    table.to_csv(out_path, index=False)
+    return out_path
+
+
+def format_paired(table):
+    """Right-aligned text table of the paired differences, nan shown as a dash."""
+    def cell(value):
+        return "-" if pd.isna(value) else f"{value:+.3f}"
+
+    width = max(6, max(len(m) for m in table["metric"]))
+    header = (f"{'metric':<{width}}  {'model':>7}  {'paired':>7}  "
+              f"{'diff':>7}  {'ci_low':>7}  {'ci_high':>7}")
+    lines = [header, "-" * len(header)]
+    for _, row in table.iterrows():
+        plain = "-" if pd.isna(row["value_model"]) else f"{row['value_model']:.3f}"
+        other = "-" if pd.isna(row["value_paired_model"]) else f"{row['value_paired_model']:.3f}"
+        lines.append(f"{row['metric']:<{width}}  {plain:>7}  {other:>7}  "
+                     f"{cell(row['difference']):>7}  {cell(row['ci_low']):>7}  "
+                     f"{cell(row['ci_high']):>7}")
+    return "\n".join(lines)
+
+
 OUTPUT_FILES = ("ranking_validation.csv", "bucket_confusion.csv", "per_bucket_metrics.csv")
 
 
@@ -307,13 +415,21 @@ def main():
                         help="contract_scores.csv for the ranking under test")
     parser.add_argument("--reference", required=True,
                         help="contract_scores.csv for the reference ranking")
+    parser.add_argument("--paired-model",
+                        help="a second contract_scores.csv to score against the same "
+                             "reference, with paired-bootstrap intervals on every "
+                             "metric difference (paired model minus --model)")
     parser.add_argument("--out-dir",
                         help=f"write {', '.join(OUTPUT_FILES)} into this folder")
+    parser.add_argument("--paired-out",
+                        help="write the --paired-model difference table to this CSV")
     parser.add_argument("--bootstrap", type=int, default=DEFAULT_BOOTSTRAP,
                         help=f"bootstrap resamples (default {DEFAULT_BOOTSTRAP}; 0 to skip)")
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED,
                         help=f"bootstrap seed (default {DEFAULT_SEED})")
     args = parser.parse_args()
+    if args.paired_out and not args.paired_model:
+        parser.error("--paired-out needs --paired-model")
 
     model = load_scores(args.model)
     reference = load_scores(args.reference)
@@ -348,6 +464,24 @@ def main():
         print(f"\nWrote {len(paths)} files to {Path(args.out_dir)}:")
         for path in paths:
             print(f"  {path.name}")
+
+    if args.paired_model:
+        paired_model = load_scores(args.paired_model)
+        left, _ = align_against_reference(model, paired_model, reference)
+        paired = paired_differences(model, paired_model, reference,
+                                    n_boot=args.bootstrap, seed=args.seed)
+        print(f"\nPaired against the same reference on {len(left)} shared contracts")
+        print(f"  model:        {args.model}")
+        print(f"  paired model: {args.paired_model} ({len(paired_model)} contracts)")
+        print("Difference is the paired model minus --model; an interval covering 0 "
+              "means\nthis test set cannot separate the two rankings.\n")
+        print(format_paired(paired))
+        if args.paired_out:
+            out = write_paired_outputs(
+                args.paired_out, paired, model_path=args.model,
+                paired_model_path=args.paired_model, reference_path=args.reference,
+                n_contracts=len(left), n_bootstrap=args.bootstrap, seed=args.seed)
+            print(f"\nWrote {out}")
 
 
 if __name__ == "__main__":

@@ -65,3 +65,44 @@ advisor review is needed to assess practical triage quality.
 - The severity floor raises the bucket when a High-risk detection reaches
   its confidence threshold. The contract reasons and floor flag explain how
   the resulting bucket was assigned.
+
+### Ranking validation
+
+The [ranking validation report](../evaluation/ranking_validation.md) measures how
+well the contract ranking and the triage buckets agree with that CUAD-derived
+reference, with 95% bootstrap intervals (B = 2000, seed 42) over the 102 test
+contracts. Headline numbers for the two frozen runs:
+
+| Metric | `sqrt_weighted_run1` | `sqrt_weighted` | Two models against each other |
+| --- | ---: | ---: | ---: |
+| Spearman | 0.875 (0.805 – 0.920) | 0.881 (0.818 – 0.923) | 0.964 (0.934 – 0.978) |
+| Bucket agreement | 0.735 (0.647 – 0.814) | 0.745 (0.657 – 0.824) | 0.922 (0.863 – 0.971) |
+| Top-20 overlap | 0.750 (0.545 – 0.900) | 0.750 (0.600 – 0.909) | 0.850 (0.692 – 1.000) |
+| Gold High also High | 13/18 | 13/18 | — |
+| Gold High scored Low | 1 | 0 | — |
+
+The last column is two separate training runs of the same architecture compared
+to each other under identical rules, so it is the **noise floor**: agreement at
+or below that level is not a property of a particular model. A paired bootstrap
+of the two runs against the reference puts every metric difference inside an
+interval that covers zero, including the +0.006 Spearman and +1.0 percentage
+point bucket-agreement gaps — differences of that size are within run-to-run
+noise on 102 contracts, in either direction. The 0.875 to 0.881 rank-correlation
+change recorded in the [calibration report](../evaluation/risk_calibration.md)
+is the same size and falls in the same range.
+
+Two further findings bear on how the rules are changed:
+
+- **The ranking is robust to the level weights.** Across eight variants in
+  [`rules_variants/`](rules_variants), Spearman against the reference stays
+  between 0.845 and 0.887, all inside the default's interval.
+- **Bucket cutoffs are not independent of the weights.** Variants that rescale
+  every score, such as equal weights, lose bucket agreement against the fixed
+  default cutoffs (0.735 to 0.598) and recover it once the Medium and High
+  percentiles are re-derived under the variant's own weights (back to 0.735).
+  Re-derive the cutoffs whenever a level weight changes.
+
+The reference shares the scoring layer with the system under test, so these
+numbers measure how far clause-detection error propagates into the ranking, not
+whether the ranking is right for triage. The report sets out what the exercise
+can and cannot establish, and what an advisor's hand ranking would add.

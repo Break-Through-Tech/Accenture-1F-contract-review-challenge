@@ -5,6 +5,7 @@ import pandas as pd
 
 from risk.validate_rankings import (
     OUTPUT_FILES,
+    align_against_reference,
     all_metrics,
     bootstrap_cis,
     bucket_agreement,
@@ -13,11 +14,13 @@ from risk.validate_rankings import (
     kendall_tau_b,
     kappa,
     load_scores,
+    paired_differences,
     per_bucket_precision_recall,
     spearman,
     top_k_overlap,
     validate,
     write_outputs,
+    write_paired_outputs,
 )
 
 
@@ -240,6 +243,110 @@ class BootstrapTests(unittest.TestCase):
             ladder(8), ladder(8), n_boot=0)
         self.assertTrue(metrics["ci_low"].isna().all())
         self.assertTrue((metrics["bootstrap_samples"] == 0).all())
+
+
+class PairedDifferenceTests(unittest.TestCase):
+    def setUp(self):
+        self.reference = ladder(30)
+        # One model reproduces the reference exactly; the other misplaces two
+        # contracts, so the paired difference has a definite sign.
+        self.perfect = self.reference.copy()
+        self.worse = self.reference.copy()
+        self.worse.loc[4, "score"] = 28.0
+        self.worse.loc[4, "risk_bucket"] = "High"
+        self.worse.loc[22, "score"] = 1.5
+        self.worse.loc[22, "risk_bucket"] = "Low"
+
+    def test_difference_is_the_paired_model_minus_the_model(self):
+        table = paired_differences(self.worse, self.perfect, self.reference,
+                                   n_boot=0).set_index("metric")
+        for metric in ["spearman", "bucket_agreement"]:
+            with self.subTest(metric=metric):
+                row = table.loc[metric]
+                self.assertAlmostEqual(row["value_paired_model"], 1.0, places=9)
+                self.assertLess(row["value_model"], 1.0)
+                self.assertAlmostEqual(
+                    row["difference"], row["value_paired_model"] - row["value_model"],
+                    places=9)
+                self.assertGreater(row["difference"], 0)
+
+    def test_point_values_match_the_unpaired_comparison(self):
+        table = paired_differences(self.worse, self.perfect, self.reference,
+                                   n_boot=0).set_index("metric")
+        alone = all_metrics(join_rankings(self.worse, self.reference))
+        for metric, value in alone.items():
+            with self.subTest(metric=metric):
+                if pd.isna(value):
+                    self.assertTrue(pd.isna(table.loc[metric, "value_model"]))
+                else:
+                    self.assertAlmostEqual(table.loc[metric, "value_model"], value, places=9)
+
+    def test_identical_models_give_a_zero_difference_and_a_zero_width_interval(self):
+        table = paired_differences(self.worse, self.worse.copy(), self.reference,
+                                   n_boot=40, seed=3).set_index("metric")
+        for metric in ["spearman", "bucket_agreement", "cohens_kappa", "top10_overlap"]:
+            with self.subTest(metric=metric):
+                row = table.loc[metric]
+                self.assertAlmostEqual(row["difference"], 0.0, places=9)
+                self.assertAlmostEqual(row["ci_low"], 0.0, places=9)
+                self.assertAlmostEqual(row["ci_high"], 0.0, places=9)
+
+    def test_interval_brackets_the_difference(self):
+        table = paired_differences(self.worse, self.perfect, self.reference,
+                                   n_boot=200, seed=5).set_index("metric")
+        for metric in ["spearman", "kendall_tau_b", "bucket_agreement"]:
+            with self.subTest(metric=metric):
+                row = table.loc[metric]
+                self.assertGreater(row["bootstrap_samples"], 0)
+                self.assertLessEqual(row["ci_low"], row["difference"])
+                self.assertGreaterEqual(row["ci_high"], row["difference"])
+
+    def test_same_seed_is_reproducible(self):
+        first = paired_differences(self.worse, self.perfect, self.reference,
+                                   n_boot=40, seed=9)
+        second = paired_differences(self.worse, self.perfect, self.reference,
+                                    n_boot=40, seed=9)
+        pd.testing.assert_frame_equal(first, second)
+
+    def test_both_comparisons_cover_the_same_contracts(self):
+        # The paired model is missing one contract the other two share.
+        trimmed = self.perfect[self.perfect["contract_title"] != "contract-07"]
+        left, right = align_against_reference(self.worse, trimmed, self.reference)
+        self.assertEqual(len(left), 29)
+        self.assertEqual(len(right), 29)
+        self.assertTrue(left["contract_title"].equals(right["contract_title"]))
+        self.assertNotIn("contract-07", set(left["contract_title"]))
+
+    def test_no_shared_contracts_is_rejected(self):
+        other = scores(["z1", "z2"], [1.0, 2.0], ["Low", "Low"])
+        with self.assertRaisesRegex(ValueError, "share no contract titles"):
+            paired_differences(self.worse, other, self.reference, n_boot=0)
+
+    def test_write_paired_outputs_records_provenance(self):
+        import tempfile
+        from pathlib import Path
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        out_path = Path(temp_dir.name) / "nested" / "paired.csv"
+        table = paired_differences(self.worse, self.perfect, self.reference,
+                                   n_boot=20, seed=4)
+
+        written = write_paired_outputs(
+            out_path, table, model_path="a.csv", paired_model_path="b.csv",
+            reference_path="gold.csv", n_contracts=30, n_bootstrap=20, seed=4)
+        self.assertEqual(written, out_path)
+
+        reloaded = pd.read_csv(out_path)
+        self.assertEqual(len(reloaded), len(table))
+        for column in ["metric", "value_model", "value_paired_model", "difference",
+                       "ci_low", "ci_high", "bootstrap_samples", "n_contracts",
+                       "n_bootstrap", "seed", "model_path", "paired_model_path",
+                       "reference_path"]:
+            self.assertIn(column, reloaded.columns)
+        self.assertTrue((reloaded["model_path"] == "a.csv").all())
+        self.assertTrue((reloaded["paired_model_path"] == "b.csv").all())
+        self.assertTrue((reloaded["reference_path"] == "gold.csv").all())
+        self.assertTrue((reloaded["n_contracts"] == 30).all())
 
 
 class WriteOutputsTests(unittest.TestCase):
