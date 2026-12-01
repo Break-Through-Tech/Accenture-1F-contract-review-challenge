@@ -1,0 +1,17 @@
+run,split,source,not_annotated,annotated
+jasmin_epoch5,test,keyword backstop,8,1
+jasmin_epoch5,test,"model, evidence rule matched",16,19
+jasmin_epoch5,test,"model, evidence rule missing (downweighted)",20,4
+jasmin_epoch5,test,not detected,0,2
+jasmin_epoch5,val,keyword backstop,3,0
+jasmin_epoch5,val,"model, evidence rule matched",3,8
+jasmin_epoch5,val,"model, evidence rule missing (downweighted)",9,1
+jasmin_epoch5,val,not detected,0,1
+sqrt_weighted,test,keyword backstop,19,16
+sqrt_weighted,test,"model, evidence rule matched",5,4
+sqrt_weighted,test,"model, evidence rule missing (downweighted)",0,3
+sqrt_weighted,test,not detected,0,3
+sqrt_weighted,val,keyword backstop,6,5
+sqrt_weighted,val,"model, evidence rule matched",0,3
+sqrt_weighted,val,"model, evidence rule missing (downweighted)",0,1
+sqrt_weighted,val,not detected,0,1

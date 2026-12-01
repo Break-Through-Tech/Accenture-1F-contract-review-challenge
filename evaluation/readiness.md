@@ -27,8 +27,15 @@ macro F1 from 0.596 to 0.654 overall and from 0.694 to 0.737 on the 19 risk
 categories. Change Of Control classifier F1 rose from 0.368 to 0.541.
 After applying the existing evidence backstop on the test set, Change Of
 Control recall rose from 88.5% to 92.3% while precision fell from 48.9% to
-35.3%. The remaining work is to audit excess detections on development
-examples and evaluate one targeted refinement with recall and bucket checks.
+35.3%.
+
+The [Change Of Control audit](change_of_control_audit.md) traced those
+detections and tested removing the keyword backstop. Most excess five-epoch
+detections are downweighted model detections that barely affect scores.
+Removing the backstop changed no five-epoch bucket but lost one annotated test
+contract. For the three-epoch run, it cut recall from 88.5% to 26.9%. The
+committed rules stay unchanged. Recalibrate the backstop if the five-epoch run
+replaces the advisor run.
 
 ### December checkpoint threshold check
 
