@@ -1,0 +1,9 @@
+run,split,candidate,rank_correlation,bucket_agreement,high_count,medium_count,low_count,gold_high_predicted_high,gold_high_total,gold_high_predicted_low,change_of_control_precision,change_of_control_recall,contracts_changing_bucket_from_baseline
+sqrt_weighted,val,current rules,0.92,0.65,7,14,19,7,11,0,0.6,0.9,0
+sqrt_weighted,val,no keyword backstop,0.909,0.6,6,14,20,6,11,0,1.0,0.4,2
+sqrt_weighted,test,current rules,0.881,0.745,17,34,51,13,18,0,0.489,0.885,0
+sqrt_weighted,test,no keyword backstop,0.877,0.716,16,31,55,13,18,0,0.583,0.269,5
+jasmin_epoch5,val,current rules,0.882,0.725,9,19,12,9,11,0,0.375,0.9,0
+jasmin_epoch5,val,no keyword backstop,0.905,0.725,9,19,12,9,11,0,0.429,0.9,0
+jasmin_epoch5,test,current rules,0.919,0.775,19,35,48,15,18,0,0.353,0.923,0
+jasmin_epoch5,test,no keyword backstop,0.914,0.775,19,35,48,15,18,0,0.39,0.885,0
