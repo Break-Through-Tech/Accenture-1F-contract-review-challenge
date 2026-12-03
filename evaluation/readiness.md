@@ -82,6 +82,10 @@ localization only so the existing scores remain comparable.
   `Accenture-1F_DistilRoBERTa_CUAD_jasmin_epoch5_best-epoch-5.zip`.
   Keep saved predictions available separately for batch reproduction.
 - [ ] Have a teammate follow the registered-run instructions from a clean checkout.
+  Partial check (Dec 1, Naeem, macOS arm64, Python 3.12): a fresh clone
+  installed `requirements.txt`, ran `risk/score_contracts.py --source gold`,
+  and passed the full test suite (116 tests, 67 subtests). Checkpoint
+  registration and `infer` remain unverified until the model bundle is shared.
 - [ ] Include a ranked contract queue and an evidence-backed clause register
   from the same checkpoint used for advisor validation. Label any five-epoch
   exports separately.
