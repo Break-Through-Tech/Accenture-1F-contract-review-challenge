@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172335">
+  <title>Contract Review</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <span class="brand">Contract Review</span>
+      <button class="primary" id="new-analysis" type="button">Add contracts</button>
+    </div>
+  </header>
+
+  <main class="shell">
+    <p id="page-status" role="status" hidden></p>
+
+    <section id="queue-view" aria-labelledby="queue-title">
+      <header class="page-heading">
+        <div>
+          <h1 id="queue-title" tabindex="-1">Review queue</h1>
+          <p>Add contracts, open a report, then check the findings against the source text.</p>
+        </div>
+      </header>
+      <div class="queue-navigation">
+        <div class="queue-switch" role="group" aria-label="Contract source">
+          <button id="session-queue" type="button" aria-pressed="true">My contracts</button>
+          <button id="sample-queue" type="button" aria-pressed="false">CUAD samples</button>
+        </div>
+        <div class="actions" id="example-actions" hidden>
+          <button id="example" type="button">Open annotated example</button>
+          <button id="model-demo" type="button">Run Freeze Tag demo</button>
+        </div>
+      </div>
+      <p id="queue-description" class="queue-description"></p>
+      <section class="panel" aria-labelledby="queue-title">
+        <div class="toolbar">
+          <div class="field search-field">
+            <label for="queue-search">Search contracts</label>
+            <input id="queue-search" type="search" placeholder="Contract name or source ID">
+          </div>
+          <div class="field">
+            <label for="queue-priority">Review priority</label>
+            <select id="queue-priority">
+              <option value="all">All priorities</option>
+              <option value="High">High</option>
+              <option value="Medium">Medium</option>
+              <option value="Low">Low</option>
+            </select>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table class="queue-table">
+            <thead>
+              <tr>
+                <th scope="col" class="number">Rank</th>
+                <th scope="col">Contract</th>
+                <th scope="col">Priority</th>
+                <th scope="col" class="number">Score</th>
+                <th scope="col" class="number">Risk clauses</th>
+              </tr>
+            </thead>
+            <tbody id="queue-rows"></tbody>
+          </table>
+        </div>
+        <footer class="pagination">
+          <span id="queue-count" role="status"></span>
+          <div class="actions">
+            <button id="previous" type="button">Previous</button>
+            <button id="next" type="button">Next</button>
+          </div>
+        </footer>
+      </section>
+    </section>
+
+    <section id="report-view" aria-labelledby="report-title" hidden>
+      <button class="text-button back" id="back-to-queue" type="button">← Review queue</button>
+      <header class="page-heading report-heading">
+        <div>
+          <h1 id="report-title" tabindex="-1"></h1>
+          <p id="report-source"></p>
+        </div>
+        <button id="export" type="button">Download clause CSV</button>
+      </header>
+      <p id="extraction-notes" class="source-notice" hidden></p>
+
+      <section class="panel report-summary" aria-label="Risk summary">
+        <dl class="metrics">
+          <div><dt>Review priority</dt><dd id="priority"></dd></div>
+          <div><dt>Risk score</dt><dd id="score"></dd></div>
+          <div><dt>Risk clauses</dt><dd id="risk-count"></dd></div>
+          <div><dt>Manual review</dt><dd id="manual-count"></dd></div>
+        </dl>
+        <details class="score-details" id="score-details">
+          <summary>Score breakdown</summary>
+          <p id="severity" class="muted" hidden>A high-risk clause set a minimum review priority.</p>
+          <ul id="reasons"></ul>
+        </details>
+      </section>
+
+      <section class="panel first-review" id="first-review" aria-labelledby="first-review-title" hidden>
+        <header class="section-heading"><h2 id="first-review-title">Review first</h2></header>
+        <ul id="review-checks" class="review-items" hidden></ul>
+        <div class="score-drivers">
+          <h3>Largest score contributions</h3>
+          <ul id="score-drivers" class="review-items"></ul>
+        </div>
+      </section>
+
+      <div class="review-grid">
+        <section class="panel register" aria-labelledby="register-title">
+          <header class="section-heading">
+            <div>
+              <h2 id="register-title">Detected clauses</h2>
+              <p class="muted" id="clause-count"></p>
+            </div>
+            <label for="evidence-filter" class="sr-only">Filter by evidence status</label>
+            <select id="evidence-filter">
+              <option value="all">All evidence</option>
+              <option value="Grounded">Verified quote</option>
+              <option value="Needs Manual Review">Needs review</option>
+            </select>
+          </header>
+          <div class="table-scroll">
+            <table class="clause-table">
+              <thead>
+                <tr>
+                  <th scope="col">Clause</th>
+                  <th scope="col">Evidence</th>
+                  <th scope="col" class="number">Points</th>
+                </tr>
+              </thead>
+              <tbody id="clause-rows"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel source-panel" aria-labelledby="source-title">
+          <header class="section-heading">
+            <div>
+              <h2 id="source-title" tabindex="-1">Source text</h2>
+              <p id="source-clause" class="muted"></p>
+            </div>
+            <button class="text-button" id="expand-source" type="button" aria-pressed="false" hidden>Full paragraph</button>
+          </header>
+          <div class="source-body">
+            <p class="location" id="source-location"></p>
+            <div class="source-text" id="source-text" tabindex="0" aria-label="Contract source text"></div>
+            <p class="muted" id="source-detail"></p>
+            <button class="text-button back-to-clauses" id="back-to-clauses" type="button">Back to clauses</button>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="analysis-dialog" aria-labelledby="dialog-title">
+    <header class="section-heading">
+      <h2 id="dialog-title">Add contracts</h2>
+      <button type="button" class="text-button" id="close-dialog">Cancel</button>
+    </header>
+    <form id="contract-form">
+      <div class="field">
+        <label for="contract-file">Files</label>
+        <input id="contract-file" type="file" multiple accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" aria-describedby="file-help">
+        <p id="file-help" class="muted">Choose PDF, DOCX, or UTF-8 TXT files. PDFs need selectable text.</p>
+      </div>
+      <details class="paste-option" id="paste-option">
+        <summary>Paste a contract</summary>
+        <div class="field">
+          <label for="contract-name">Contract name (optional)</label>
+          <input id="contract-name" type="text" maxlength="200">
+          <label for="contract-text">Contract text</label>
+          <textarea id="contract-text" rows="6"></textarea>
+        </div>
+      </details>
+      <p class="muted">Files and pasted text can be scored together. Reports stay in this tab until you close or reload it.</p>
+      <p id="form-status" role="status" hidden></p>
+      <ul id="file-results" class="file-results" hidden></ul>
+      <div class="actions dialog-actions">
+        <button type="button" id="view-scored" hidden>View scored contracts</button>
+        <button type="submit" class="primary" id="analyze">Score contracts</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
