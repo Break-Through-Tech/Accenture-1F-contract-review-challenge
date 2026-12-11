@@ -52,13 +52,30 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
+### Open the local dashboard
+
+```bash
+python -m dashboard.server
+```
+
+Open [the dashboard](http://127.0.0.1:8765) and choose **Add contracts**. Select one or more searchable PDF, DOCX, or UTF-8 TXT files, or paste contract text. **My contracts** ranks successful uploads by review priority, then score. Reports stay in the current tab and clear when you close or reload it.
+
+Open a report and start with **Review first** for the largest score contributors and findings that need verification. Select a detected clause to inspect its source text. PDF evidence includes page numbers when the passage can be located. Download the clause register as CSV to keep a copy.
+
+**CUAD samples** shows 102 contracts ranked from dataset annotations and works without a checkpoint. Register a checkpoint using the instructions below to score your own documents or use **Run Freeze Tag demo**. Image-only scans need OCR before upload.
+
+The dashboard uses `sqrt_weighted_run1` by default. To select a different registered checkpoint, pass `--run-name jasmin_epoch5`.
+
 ### Run the risk scorer
 
 This scores the included CUAD annotations and requires no trained checkpoint.
+It writes `contract_scores.csv` and `clause_register.csv` to `risk/outputs/gold/`.
 
 ```bash
 python risk/score_contracts.py --source gold
 ```
+
+A teammate verified installation, annotation-based scoring, and the test suite from a fresh clone on macOS arm64 with Python 3.12. The checkpoint registration and inference steps are still pending for that clean-checkout exercise. [Reproduction status](evaluation/readiness.md#december-readiness-26)
 
 ### Run model inference
 
@@ -93,7 +110,13 @@ Run `python run_pipeline.py score --run-name sqrt_weighted_run1` to score saved 
 <details>
 <summary>Use the five-epoch classifier or train from scratch</summary>
 
-For the recommended classifier, request `Accenture-1F_DistilRoBERTa_CUAD_jasmin_epoch5_best-epoch-5.zip`. Extract it to `training/outputs/jasmin_epoch5/`, verify `SHA256SUMS` there, and follow `RUN_INFO.md` to prepare matching labels and register the checkpoint. Batch scoring and AUPR reproduction also require the saved predictions. [Five-epoch reproduction instructions](evaluation/epoch5_model_comparison.md)
+For the recommended classifier, request `Accenture-1F_DistilRoBERTa_CUAD_jasmin_epoch5_best-epoch-5.zip`. Extract it to `training/outputs/jasmin_epoch5/`, verify `SHA256SUMS` there, and follow `RUN_INFO.md` to prepare matching labels and register the checkpoint. For batch scoring and AUPR reproduction, use the saved predictions or regenerate them from the checkpoint after preparing the matching CUAD data.
+
+```bash
+python training/predict_checkpoint.py --run training/outputs/jasmin_epoch5
+```
+
+[Five-epoch reproduction instructions](evaluation/epoch5_model_comparison.md) · [Prediction regeneration check](evaluation/change_of_control_audit.md#setup)
 
 To train from scratch, run `python run_pipeline.py all`. The default configuration trains for three epochs and runs `prepare`, `train`, `evaluate`, and `score` in order. Run the stages individually to work through them one at a time. The pipeline records artifacts in `runs/<run_name>/manifest.json`. [Training and Colab guide](training/README.md) · [Pipeline configuration](pipeline.yaml)
 
@@ -170,6 +193,8 @@ The comparison uses the 102 held-out CUAD contracts. **`jasmin_epoch5`** is the 
 
 F1 uses contract-level detections at validation-tuned thresholds for the transformer models. AUPR is macro average precision from raw contract probabilities. Forty of the 41 categories have test positives. [Checkpoint comparison](evaluation/epoch5_model_comparison.md) · [Bootstrap intervals](evaluation/bootstrap_results.md)
 
+On the same test contracts, the five-epoch classifier improved macro F1 by **0.058** overall (paired 95% bootstrap interval **0.029–0.083**). The interval for the change in risk-category AUPR includes zero. [Paired checkpoint comparison](evaluation/bootstrap_results.md#paired-three-epoch-versus-five-epoch-comparison)
+
 ![Scatter plot of five-epoch test F1 by positive training contract count, with rubric categories highlighted in orange](results/jasmin_epoch5_final/imbalance/support_vs_f1.png)
 
 *Performance among rare categories varies. Source Code Escrow had one test positive and an F1 of 0. Liquidated Damages had the weakest F1 among the 19 risk categories at 0.444. [Per-category analysis](evaluation/class_imbalance.md)*
@@ -181,16 +206,18 @@ F1 uses contract-level detections at validation-tuned thresholds for the transfo
 | [Three-epoch advisor run](evaluation/risk_calibration.md) | 0.881 | 74.5% | 0 |
 | [Five-epoch run](evaluation/epoch5_model_comparison.md) | 0.919 | 77.5% | 0 |
 
-The reference applies the team’s rubric to CUAD annotations. Independent advisor validation is pending. [Example ranked queue from the original pipeline run](results/end_to_end_run1/contract_scores.csv) · [Probability calibration and queue audit](evaluation/trustworthiness_results.md)
+The reference and the model outputs use the same scoring rules. The reference starts from CUAD annotations, so agreement measures how clause-detection errors affect the queue under those rules. Independent advisor validation is pending. The three-epoch advisor run surfaced **15 of the reference’s top 20 contracts** and assigned Low priority to **15 of 46** reference-Medium contracts. [Ranking validation](evaluation/ranking_validation.md) · [Example queue from the original pipeline run](results/end_to_end_run1/contract_scores.csv) · [Probability calibration and queue audit](evaluation/trustworthiness_results.md)
 
 ### Evidence Verification
 
-The five-epoch pipeline verified exact source quotes for **195 of 1,495 detections (13.0%)** and **195 of 727 risk-category detections (26.8%)**. Of the 195 quotes, 106 overlap a CUAD expert annotation for the same category. The advisor run verified **79 of 1,662 detections (4.8%)**. Detections without a verified quote are marked **Needs Manual Review**. [Five-epoch evidence report](evaluation/final_evidence.md) · [Advisor evidence report](evaluation/clause_evidence.md)
+The five-epoch pipeline verified exact source quotes for **195 of 1,495 detections (13.0%)** and **195 of 727 risk-category detections (26.8%)**. Of the 195 quotes, **106 (54.4%)** overlap a CUAD expert annotation for the same category. The advisor run verified **79 of 1,662 detections (4.8%)**. Detections without a verified quote are marked **Needs Manual Review**. [Five-epoch evidence report](evaluation/final_evidence.md) · [Advisor evidence report](evaluation/clause_evidence.md)
+
+In the held-out Change Of Control audit, removing the keyword backstop lowered recall from **88.5% to 26.9%** for the advisor run. It also missed one additional annotated contract for the five-epoch run, with zero priority bucket changes. [Change Of Control audit](evaluation/change_of_control_audit.md)
 
 ## Limitations
 
 - **Risk validation.** The rubric assigns review priorities from clause detections. Reviewers still need to consider the affected party, exceptions, and business context.
-- **Evidence coverage.** Many detections require manual verification. The next evidence checks focus on Anti-Assignment quote localization and false positives from the Change Of Control backstop.
+- **Evidence coverage.** Many detections require manual verification. Anti-Assignment still relies on reviewers to inspect the candidate text for a supporting quote.
 - **Rare clauses and generalization.** Several categories have few examples. The five-epoch results cover one seed and one test split, and performance may vary on new contract types and drafting styles.
 - **Intended use.** A missed clause can affect the review score, as the liability cap example illustrates. Use the queue to prioritize human review and verify findings against the contract.
 
@@ -210,4 +237,4 @@ Run the test suite with `python -m unittest discover -s tests`.
 
 ## Acknowledgements
 
-Thanks to AI Studio coach **Parth Dali** for maintaining the challenge overview and adding the CUAD data, and **Hari Raghavan** for setting up the repository and fellow onboarding materials.
+Thanks to Accenture challenge advisor **Athina Gerodias** for providing the challenge brief and evaluation goals, AI Studio coach **Parth Dali** for maintaining the challenge overview and adding the CUAD data, and **Hari Raghavan** for setting up the repository and fellow onboarding materials.
